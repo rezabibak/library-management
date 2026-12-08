@@ -27,8 +27,7 @@ spring:
 
   flyway:
     enabled: true
-    locations:
-      - classpath:db/migration
+    locations: classpath:db/migration
 
   data:
     redis:
@@ -49,8 +48,7 @@ management:
   endpoints:
     web:
       exposure:
-        include:
-          - health,info
+        include: health,info
 
   endpoint:
     health:
