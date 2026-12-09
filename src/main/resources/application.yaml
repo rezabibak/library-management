@@ -2,6 +2,10 @@ spring:
   application:
     name: library-management
 
+  mvc:
+    problemdetails:
+      enabled: true
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/library_db}
     username: ${DB_USERNAME:library_user}
@@ -53,3 +57,15 @@ management:
   endpoint:
     health:
       show-details: never
+
+app:
+  bootstrap:
+    admin:
+      enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
+      username: ${ADMIN_USERNAME:admin}
+      email: ${ADMIN_EMAIL:admin@library.local}
+      password: ${ADMIN_PASSWORD:}
+
+logging:
+  level:
+    org.springframework.security: DEBUG
