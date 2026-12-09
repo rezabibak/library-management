@@ -1,6 +1,7 @@
 package com.library_management.auth.controller;
 
 import com.library_management.auth.dto.LoginRequest;
+import com.library_management.auth.dto.RefreshTokenRequest;
 import com.library_management.auth.dto.TokenResponse;
 import com.library_management.auth.service.AuthService;
 import jakarta.validation.Valid;
@@ -23,8 +24,22 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok()
-                .cacheControl(CacheControl.noCache())
+                .cacheControl(CacheControl.noStore())
                 .body(authService.login(request));
+    }
+
+
+    @PostMapping("/refresh")
+    public ResponseEntity<TokenResponse> refresh(
+            @Valid @RequestBody RefreshTokenRequest request) {
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        authService.refresh(
+                                request.refreshToken()
+                        )
+                );
     }
 
 }

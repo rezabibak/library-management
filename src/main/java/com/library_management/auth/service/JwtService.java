@@ -1,14 +1,10 @@
 package com.library_management.auth.service;
 
-import com.library_management.auth.dto.TokenResponse;
+import com.library_management.user.entity.User;
+
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.JwsHeader;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -24,42 +20,42 @@ public class JwtService {
 
     public JwtService(
             JwtEncoder jwtEncoder,
-            @Value("${app.jwt.issuer}") String issuer,
-            @Value("${app.jwt.access-token-ttl}") Duration accessTokenTtl
-    ) {
+            @Value("${app.jwt.issuer}")
+            String issuer,
+            @Value("${app.jwt.access-token-ttl}")
+            Duration accessTokenTtl) {
+
         this.jwtEncoder = jwtEncoder;
         this.issuer = issuer;
         this.accessTokenTtl = accessTokenTtl;
     }
 
-    public TokenResponse generateAccessToken(Authentication authentication) {
-        Instant now = Instant.now();
-        Instant expireAt = now.plus(accessTokenTtl);
+    public Jwt generateAccessToken(User user) {
 
-        List<String> roles = authentication.getAuthorities()
-                .stream()
-                .map(GrantedAuthority::getAuthority)
-                .toList();
+        Instant now = Instant.now();
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
-                .subject(authentication.getName())
+                .subject(user.getUsername())
                 .id(UUID.randomUUID().toString())
                 .issuedAt(now)
-                .expiresAt(expireAt)
-                .claim("roles", roles)
+                .expiresAt(now.plus(accessTokenTtl))
+                .claim(
+                        "roles",
+                        List.of("ROLE_" + user.getRole().name())
+                )
                 .build();
 
         JwsHeader header = JwsHeader
                 .with(SignatureAlgorithm.RS256)
                 .build();
 
-        String accessToken = jwtEncoder.encode(
+        return jwtEncoder.encode(
                 JwtEncoderParameters.from(header, claims)
-        ).getTokenValue();
-
-        return new TokenResponse(
-                accessToken, "Bearer", accessTokenTtl.toSeconds()
         );
+    }
+
+    public long getAccessTokenTtlSeconds() {
+        return accessTokenTtl.toSeconds();
     }
 }

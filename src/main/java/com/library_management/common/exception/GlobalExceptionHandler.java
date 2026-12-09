@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends RuntimeException{
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail handleNotFound(
@@ -89,7 +89,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleAuthentication(AuthenticationException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNAUTHORIZED,
-                "Invalid username or password"
+                "Authentication failed or token is invalid"
         );
         problem.setTitle("Authentication failed");
         return problem;

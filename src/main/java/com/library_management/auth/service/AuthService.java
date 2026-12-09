@@ -2,6 +2,8 @@ package com.library_management.auth.service;
 
 import com.library_management.auth.dto.LoginRequest;
 import com.library_management.auth.dto.TokenResponse;
+import com.library_management.user.entity.User;
+import com.library_management.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -15,8 +17,8 @@ import java.nio.charset.StandardCharsets;
 @RequiredArgsConstructor
 public class AuthService {
     private final AuthenticationManager authenticationManager;
-
-    private final JwtService jwtService;
+    private final UserRepository userRepository;
+    private final RefreshTokenService refreshTokenService;
 
     public TokenResponse login(LoginRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
@@ -28,6 +30,15 @@ public class AuthService {
                         request.password()
                 )
         );
-        return jwtService.generateAccessToken(authentication);
+
+        User user = userRepository
+                .findByUsername(authentication.getName())
+                .orElseThrow(()->
+                        new BadCredentialsException("Invalid credentials"));
+
+        return refreshTokenService.issueTokenPair(user);
+    }
+    public TokenResponse refresh(String refreshToken){
+        return refreshTokenService.rotate(refreshToken);
     }
 }

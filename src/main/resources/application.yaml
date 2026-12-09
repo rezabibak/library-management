@@ -62,6 +62,7 @@ app:
   jwt:
     issuer: library-management
     access-token-ttl: 15m
+    refresh_token_ttl: 7d
     public-key: ${JWT_PUBLIC_KEY:file:./keys/public.pem}
     private-key: ${JWT_PRIVATE_KEY:file:./keys/private.pem}
 
