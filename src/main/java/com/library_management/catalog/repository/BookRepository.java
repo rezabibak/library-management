@@ -2,6 +2,8 @@ package com.library_management.catalog.repository;
 
 import com.library_management.catalog.entity.Book;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -30,5 +32,7 @@ public interface BookRepository extends JpaRepository<Book,Long>, JpaSpecificati
             WHERE b.id = :id
             AND b.deleted = false 
             """)
-    Optional<Book> findActivateByIdForUpdate(@Param("id") Long id);
+    Optional<Book> findActiveByIdForUpdate(@Param("id") Long id);
+
+    Page<Book> findAllByDeletedFalse(Pageable pageable);
 }
