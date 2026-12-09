@@ -34,5 +34,4 @@ public interface BookRepository extends JpaRepository<Book,Long>, JpaSpecificati
             """)
     Optional<Book> findActiveByIdForUpdate(@Param("id") Long id);
 
-    Page<Book> findAllByDeletedFalse(Pageable pageable);
 }

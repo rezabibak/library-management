@@ -1,12 +1,11 @@
 
 package com.library_management.catalog.service;
 
-import com.library_management.catalog.dto.CreateBookRequest;
-import com.library_management.catalog.dto.UpdateBookRequest;
-import com.library_management.catalog.dto.BookResponse;
+import com.library_management.catalog.dto.*;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.mapper.BookMapper;
 import com.library_management.catalog.repository.BookRepository;
+import com.library_management.catalog.specification.BookSpecification;
 import com.library_management.catalog.validation.IsbnUtils;
 
 import com.library_management.common.exception.ConflictException;
@@ -76,12 +75,16 @@ public class BookService {
         return BookMapper.toResponse(book);
     }
 
-    public Page<BookResponse> getAllBooks(
-            Pageable pageable) {
+    public PageResponse<BookResponse> searchBooks(BookSearchRequest request, Pageable pageable) {
 
-        return bookRepository
-                .findAllByDeletedFalse(pageable)
+        Page<BookResponse> result = bookRepository
+                .findAll(
+                        BookSpecification.search(request),
+                        pageable
+                )
                 .map(BookMapper::toResponse);
+
+        return PageResponse.from(result);
     }
 
     @Transactional

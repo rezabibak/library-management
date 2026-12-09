@@ -2,15 +2,18 @@
 package com.library_management.catalog.controller;
 
 import com.library_management.catalog.dto.BookResponse;
+import com.library_management.catalog.dto.BookSearchRequest;
+import com.library_management.catalog.dto.PageResponse;
 import com.library_management.catalog.service.BookService;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Set;
@@ -42,10 +45,25 @@ public class BookController {
     }
 
     @GetMapping
-    public Page<BookResponse> getAllBooks(
+    public PageResponse<BookResponse> searchBooks(
+
+            @Valid
+            @ModelAttribute
+            BookSearchRequest request,
+
             @PageableDefault(size = 20, sort = "id")
             Pageable pageable) {
 
+        Pageable safePageable =
+                sanitizePageable(pageable);
+
+        return bookService.searchBooks(
+                request,
+                safePageable
+        );
+    }
+
+    private Pageable sanitizePageable(Pageable pageable) {
         for (Sort.Order order : pageable.getSort()) {
 
             if (!ALLOWED_SORT_FIELDS.contains(
@@ -65,12 +83,10 @@ public class BookController {
             );
         }
 
-        Pageable safePageable = PageRequest.of(
+        return PageRequest.of(
                 pageable.getPageNumber(),
                 Math.min(pageable.getPageSize(), 100),
                 sort
         );
-
-        return bookService.getAllBooks(safePageable);
     }
 }
