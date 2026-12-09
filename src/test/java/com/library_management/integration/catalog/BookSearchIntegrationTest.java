@@ -1,6 +1,7 @@
 
 package com.library_management.integration.catalog;
 
+import com.library_management.catalog.cache.CatalogVersionService;
 import com.library_management.catalog.dto.BookSearchRequest;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.repository.BookRepository;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 
@@ -26,6 +28,12 @@ class BookSearchIntegrationTest
 
     @Autowired
     private BookService bookService;
+
+    @Autowired
+    private CatalogVersionService catalogVersionService;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @BeforeEach
     void setUp() {
@@ -70,6 +78,10 @@ class BookSearchIntegrationTest
         bookRepository.saveAndFlush(javaConcurrency);
         bookRepository.saveAndFlush(effectiveJava);
         bookRepository.saveAndFlush(deletedBook);
+
+        transactionTemplate.executeWithoutResult(
+                status -> catalogVersionService.increment()
+        );
     }
 
     @Test

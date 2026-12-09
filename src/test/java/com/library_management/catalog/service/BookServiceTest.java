@@ -1,10 +1,14 @@
 
 package com.library_management.catalog.service;
 
+import com.library_management.catalog.cache.CatalogCacheKeyFactory;
+import com.library_management.catalog.cache.CatalogCachedReader;
+import com.library_management.catalog.cache.CatalogVersionService;
 import com.library_management.catalog.dto.CreateBookRequest;
 import com.library_management.catalog.dto.UpdateBookRequest;
 import com.library_management.catalog.dto.BookResponse;
 import com.library_management.catalog.entity.Book;
+import com.library_management.catalog.mapper.BookMapper;
 import com.library_management.catalog.repository.BookRepository;
 
 import com.library_management.common.exception.ConflictException;
@@ -33,6 +37,15 @@ class BookServiceTest {
 
     @Mock
     private BookRepository bookRepository;
+
+    @Mock
+    private CatalogVersionService catalogVersionService;
+
+    @Mock
+    private CatalogCacheKeyFactory cacheKeyFactory;
+
+    @Mock
+    private CatalogCachedReader cachedReader;
 
     @InjectMocks
     private BookService bookService;
@@ -82,6 +95,7 @@ class BookServiceTest {
         assertEquals(5, response.availableCopies());
 
         assertEquals(ISBN, response.isbn());
+        verify(catalogVersionService).increment();
     }
 
     @Test
@@ -99,6 +113,7 @@ class BookServiceTest {
 
         verify(bookRepository, never())
                 .saveAndFlush(any(Book.class));
+        verify(catalogVersionService, never()).increment();
     }
 
     @Test
@@ -123,11 +138,12 @@ class BookServiceTest {
     @Test
     void shouldReturnBookById() {
 
-        when(bookRepository
-                .findByIdAndDeletedFalse(1L))
-                .thenReturn(
-                        Optional.of(createBook())
-                );
+        when(catalogVersionService.currentVersion()).thenReturn(1L);
+
+        when(cacheKeyFactory.details(1L, 1L)).thenReturn("v1:1");
+
+        when(cachedReader.getBook("v1:1", 1L))
+                .thenReturn(BookMapper.toResponse(createBook()));
 
         BookResponse response =
                 bookService.getBookById(1L);
@@ -140,15 +156,18 @@ class BookServiceTest {
 
     @Test
     void shouldRejectMissingOrDeletedBook() {
+        when(catalogVersionService.currentVersion()).thenReturn(1L);
 
-        when(bookRepository
-                .findByIdAndDeletedFalse(99L))
-                .thenReturn(Optional.empty());
+        when(cacheKeyFactory.details(1L, 99L)).thenReturn("v1:99");
+
+        when(cachedReader.getBook("v1:99", 99L))
+                .thenThrow(new ResourceNotFoundException("Book not found"));
 
         assertThrows(
                 ResourceNotFoundException.class,
                 () -> bookService.getBookById(99L)
         );
+        verify(catalogVersionService, never()).increment();
     }
 
     @Test
@@ -186,6 +205,7 @@ class BookServiceTest {
         );
 
         verify(bookRepository).flush();
+        verify(catalogVersionService).increment();
     }
 
     @Test
@@ -207,6 +227,7 @@ class BookServiceTest {
 
         verify(bookRepository, never())
                 .delete(any(Book.class));
+        verify(catalogVersionService).increment();
     }
 
     @Test
@@ -228,5 +249,6 @@ class BookServiceTest {
         assertFalse(book.isDeleted());
 
         verify(bookRepository, never()).flush();
+        verify(catalogVersionService, never()).increment();
     }
 }

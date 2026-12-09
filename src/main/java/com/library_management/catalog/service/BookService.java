@@ -1,11 +1,13 @@
 
 package com.library_management.catalog.service;
 
+import com.library_management.catalog.cache.CatalogCacheKeyFactory;
+import com.library_management.catalog.cache.CatalogCachedReader;
+import com.library_management.catalog.cache.CatalogVersionService;
 import com.library_management.catalog.dto.*;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.mapper.BookMapper;
 import com.library_management.catalog.repository.BookRepository;
-import com.library_management.catalog.specification.BookSpecification;
 import com.library_management.catalog.validation.IsbnUtils;
 
 import com.library_management.common.exception.ConflictException;
@@ -14,9 +16,9 @@ import com.library_management.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -27,6 +29,9 @@ import java.time.Instant;
 public class BookService {
 
     private final BookRepository bookRepository;
+    private final CatalogVersionService catalogVersionService;
+    private final CatalogCacheKeyFactory cacheKeyFactory;
+    private final CatalogCachedReader cachedReader;
 
     @Transactional
     public BookResponse createBook(
@@ -53,38 +58,40 @@ public class BookService {
 
         try {
 
-            Book savedBook =
-                    bookRepository.saveAndFlush(book);
+            Book savedBook = bookRepository.saveAndFlush(book);
+            catalogVersionService.increment();
 
             return BookMapper.toResponse(savedBook);
 
         } catch (DataIntegrityViolationException exception) {
-
             throw new ConflictException(
                     "Book data conflicts with database constraints"
             );
         }
     }
 
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.REPEATABLE_READ
+    )
     public BookResponse getBookById(Long id) {
 
-        Book book = bookRepository
-                .findByIdAndDeletedFalse(id)
-                .orElseThrow(() -> bookNotFound(id));
+        long version = catalogVersionService.currentVersion();
+        String cacheKey = cacheKeyFactory.details(version, id);
 
-        return BookMapper.toResponse(book);
+        return cachedReader.getBook(cacheKey, id);
     }
 
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.REPEATABLE_READ
+    )
     public PageResponse<BookResponse> searchBooks(BookSearchRequest request, Pageable pageable) {
 
-        Page<BookResponse> result = bookRepository
-                .findAll(
-                        BookSpecification.search(request),
-                        pageable
-                )
-                .map(BookMapper::toResponse);
+        long version = catalogVersionService.currentVersion();
+        String cacheKey = cacheKeyFactory.search(version, request, pageable);
 
-        return PageResponse.from(result);
+        return cachedReader.search(cacheKey, request, pageable);
     }
 
     @Transactional
@@ -118,8 +125,8 @@ public class BookService {
         );
 
         try {
-
             bookRepository.flush();
+            catalogVersionService.increment();
 
             return BookMapper.toResponse(book);
 
@@ -135,10 +142,9 @@ public class BookService {
     public void deleteBook(Long id) {
 
         Book book = findBookForUpdate(id);
-
         book.softDelete(Instant.now());
-
         bookRepository.flush();
+        catalogVersionService.increment();
     }
 
     private Book findBookForUpdate(Long id) {
