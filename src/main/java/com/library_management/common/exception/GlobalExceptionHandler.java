@@ -6,6 +6,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import javax.naming.AuthenticationException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -81,6 +82,16 @@ public class GlobalExceptionHandler {
         problem.setTitle("Validation error");
         problem.setProperty("errors", errors);
 
+        return problem;
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ProblemDetail handleAuthentication(AuthenticationException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid username or password"
+        );
+        problem.setTitle("Authentication failed");
         return problem;
     }
 }

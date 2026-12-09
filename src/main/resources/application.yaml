@@ -59,6 +59,12 @@ management:
       show-details: never
 
 app:
+  jwt:
+    issuer: library-management
+    access-token-ttl: 15m
+    public-key: ${JWT_PUBLIC_KEY:file:./keys/public.pem}
+    private-key: ${JWT_PRIVATE_KEY:file:./keys/private.pem}
+
   bootstrap:
     admin:
       enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
