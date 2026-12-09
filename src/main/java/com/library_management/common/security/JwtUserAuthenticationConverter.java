@@ -1,5 +1,6 @@
 package com.library_management.common.security;
 
+import com.library_management.auth.service.TokenRevocationService;
 import com.library_management.user.repository.UserRepository;
 import org.springframework.core.convert.converter.Converter;
 import lombok.RequiredArgsConstructor;
@@ -17,31 +18,41 @@ import java.util.List;
 @RequiredArgsConstructor
 public class JwtUserAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
     private final UserRepository userRepository;
+    private final TokenRevocationService tokenRevocationService;
 
 
-    @Nullable
     @Override
-    public AbstractAuthenticationToken convert(Jwt source) {
-        var user = userRepository
-                .findByUsername(source.getSubject())
-                .orElseThrow(() ->
-                        new InvalidBearerTokenException("Invalid access token"));
-
-        if (!user.isEnabled()) {
-            throw new InvalidBearerTokenException("Invalid access token");
+    public AbstractAuthenticationToken convert(Jwt jwt) {
+        if (tokenRevocationService.isRevoked(jwt.getId())) {
+            throw new InvalidBearerTokenException(
+                    "Access token is revoked"
+            );
         }
 
-        var authorities = List.of(new SimpleGrantedAuthority(
-                "ROLE_" + user.getRole().name()
-        ));
+        var user = userRepository
+                .findByUsername(jwt.getSubject())
+                .orElseThrow(() ->
+                        new InvalidBearerTokenException(
+                                "Invalid access token"
+                        )
+                );
+
+        if (!user.isEnabled()) {
+            throw new InvalidBearerTokenException(
+                    "Invalid access token"
+            );
+        }
+
+        var authorities = List.of(
+                new SimpleGrantedAuthority(
+                        "ROLE_" + user.getRole().name()
+                )
+        );
 
         return new JwtAuthenticationToken(
-                source, authorities, user.getUsername()
+                jwt,
+                authorities,
+                user.getUsername()
         );
-    }
-
-    @Override
-    public <U> Converter<Jwt, U> andThen(Converter<? super AbstractAuthenticationToken, ? extends U> after) {
-        return Converter.super.andThen(after);
     }
 }

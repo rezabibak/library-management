@@ -41,4 +41,8 @@ public class AuthService {
     public TokenResponse refresh(String refreshToken){
         return refreshTokenService.rotate(refreshToken);
     }
+
+    public void logout(String jti, String username) {
+        refreshTokenService.logout(jti, username);
+    }
 }

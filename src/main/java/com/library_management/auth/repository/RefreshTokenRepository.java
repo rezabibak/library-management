@@ -20,4 +20,18 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     Optional<RefreshToken> findByTokenHashForUpdate(
             @Param("tokenHash") String tokenHash
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT rt
+            FROM RefreshToken rt
+            WHERE rt.accessTokenJti = :jti
+            """)
+    Optional<RefreshToken> findByAccessTokenJtiForUpdate(
+            @Param("jti") String jti
+    );
+
+    boolean existsByAccessTokenJtiAndRevokedAtIsNull(
+            String accessTokenJti
+    );
 }

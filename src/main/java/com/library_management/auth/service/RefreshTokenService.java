@@ -2,9 +2,11 @@ package com.library_management.auth.service;
 
 import com.library_management.auth.dto.TokenResponse;
 import com.library_management.auth.entity.RefreshToken;
+import com.library_management.auth.event.AccessTokenRevokedEvent;
 import com.library_management.auth.repository.RefreshTokenRepository;
 import com.library_management.user.entity.User;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -25,14 +27,17 @@ public class RefreshTokenService {
     private final JwtService jwtService;
     private final Duration refreshTokenTtl;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final ApplicationEventPublisher eventPublisher;
 
     public RefreshTokenService(
             RefreshTokenRepository refreshTokenRepository,
             JwtService jwtService,
-            @Value("${app.jwt.refresh_token_ttl}") Duration refreshTokenTtl) {
+            @Value("${app.jwt.refresh_token_ttl}") Duration refreshTokenTtl,
+            ApplicationEventPublisher eventPublisher) {
         this.refreshTokenRepository = refreshTokenRepository;
         this.jwtService = jwtService;
         this.refreshTokenTtl = refreshTokenTtl;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -64,7 +69,7 @@ public class RefreshTokenService {
             throw invalidToken();
         }
 
-        currentToken.revoke(now);
+        revokeToken(currentToken, now);
         return createTokenPair(user);
     }
 
@@ -118,6 +123,39 @@ public class RefreshTokenService {
         return new BadCredentialsException(
                 "Invalid or expired refresh token"
         );
+    }
+
+    private void revokeToken(
+            RefreshToken token,
+            Instant now) {
+
+        token.revoke(now);
+
+        eventPublisher.publishEvent(
+                new AccessTokenRevokedEvent(
+                        token.getAccessTokenJti(),
+                        token.getAccessTokenExpiresAt()
+                )
+        );
+    }
+
+    @Transactional
+    public void logout(String jti, String username) {
+
+        RefreshToken token =
+                refreshTokenRepository
+                        .findByAccessTokenJtiForUpdate(jti)
+                        .orElseThrow(this::invalidToken);
+
+        if (!token.getUser().getUsername().equals(username)) {
+            throw invalidToken();
+        }
+
+        if (token.isRevoked()) {
+            return;
+        }
+
+        revokeToken(token, Instant.now());
     }
 
 }
