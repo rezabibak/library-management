@@ -1,5 +1,8 @@
 package com.library_management.common.config;
 
+import com.library_management.common.security.RestAuthenticationEntryPoint;
+import com.library_management.common.security.RestAccessDeniedHandler;
+
 import com.library_management.common.security.JwtUserAuthenticationConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,13 +36,24 @@ public class SecurityConfig {
         return new ProviderManager(provider);
     }
 
+
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtUserAuthenticationConverter jwtConverter) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtUserAuthenticationConverter jwtConverter,
+            RestAuthenticationEntryPoint authenticationEntryPoint,
+            RestAccessDeniedHandler accessDeniedHandler)
+            throws Exception {
+
         http
                 .csrf(AbstractHttpConfigurer::disable)
+
                 .formLogin(AbstractHttpConfigurer::disable)
+
                 .httpBasic(AbstractHttpConfigurer::disable)
+
                 .logout(AbstractHttpConfigurer::disable)
+
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(
                                 SessionCreationPolicy.STATELESS
@@ -47,28 +61,52 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
-                        .dispatcherTypeMatchers(DispatcherType.ERROR)
+
+                        .dispatcherTypeMatchers(
+                                DispatcherType.ERROR
+                        )
                         .permitAll()
+
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
                                 "/actuator/health"
                         )
                         .permitAll()
+
                         .requestMatchers(
                                 "/api/v1/admin/**"
                         )
                         .hasRole("ADMIN")
+
                         .anyRequest()
                         .authenticated()
                 )
 
+                .exceptionHandling(exception -> exception
+                        .authenticationEntryPoint(
+                                authenticationEntryPoint
+                        )
+                        .accessDeniedHandler(
+                                accessDeniedHandler
+                        )
+                )
+
                 .oauth2ResourceServer(oauth -> oauth
+                        .authenticationEntryPoint(
+                                authenticationEntryPoint
+                        )
+                        .accessDeniedHandler(
+                                accessDeniedHandler
+                        )
                         .jwt(jwt -> jwt
-                                .jwtAuthenticationConverter(jwtConverter)
+                                .jwtAuthenticationConverter(
+                                        jwtConverter
+                                )
                         )
                 );
 
         return http.build();
     }
+
 }
