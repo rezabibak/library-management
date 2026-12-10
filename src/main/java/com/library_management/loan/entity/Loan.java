@@ -122,4 +122,30 @@ public class Loan {
         this.status = LoanStatus.RETURNED;
         this.returnedAt = now;
     }
+
+    public void updateFine(BigDecimal amount) {
+
+        if (finePaidAt != null) {
+
+            throw new ConflictException(
+                    "Fine is already paid"
+            );
+        }
+
+        if (amount.signum() < 0) {
+
+            throw new IllegalArgumentException(
+                    "Fine cannot be negative"
+            );
+        }
+
+        if (amount.compareTo(fineAmount) < 0) {
+
+            throw new IllegalArgumentException(
+                    "Fine cannot be decreased"
+            );
+        }
+
+        this.fineAmount = amount;
+    }
 }

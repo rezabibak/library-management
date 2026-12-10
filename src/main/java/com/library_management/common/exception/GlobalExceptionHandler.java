@@ -1,5 +1,6 @@
 package com.library_management.common.exception;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -102,6 +103,22 @@ public class GlobalExceptionHandler extends RuntimeException {
                 exception.getMessage()
         );
         problem.setTitle("Business rule violation");
+        return problem;
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ProblemDetail handleLockFailure(
+            PessimisticLockingFailureException exception) {
+
+        ProblemDetail problem =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT,
+                        "Concurrent modification detected. "
+                                + "Please retry the request."
+                );
+
+        problem.setTitle("Concurrency conflict");
+
         return problem;
     }
 }

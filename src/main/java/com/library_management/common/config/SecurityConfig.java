@@ -79,6 +79,11 @@ public class SecurityConfig {
                         )
                         .hasRole("ADMIN")
 
+                        .requestMatchers("/api/v1/librarian/**")
+                        .hasRole("LIBRARIAN")
+
+                        .requestMatchers("/api/v1/loans/**")
+                        .hasRole("USER")
                         .anyRequest()
                         .authenticated()
                 )
