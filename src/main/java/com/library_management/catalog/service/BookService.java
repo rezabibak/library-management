@@ -13,6 +13,8 @@ import com.library_management.catalog.validation.IsbnUtils;
 import com.library_management.common.exception.ConflictException;
 import com.library_management.common.exception.ResourceNotFoundException;
 
+import com.library_management.loan.entity.LoanStatus;
+import com.library_management.loan.repository.LoanRepository;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,6 +34,7 @@ public class BookService {
     private final CatalogVersionService catalogVersionService;
     private final CatalogCacheKeyFactory cacheKeyFactory;
     private final CatalogCachedReader cachedReader;
+    private final LoanRepository loanRepository;
 
     @Transactional
     public BookResponse createBook(
@@ -140,8 +143,11 @@ public class BookService {
 
     @Transactional
     public void deleteBook(Long id) {
-
         Book book = findBookForUpdate(id);
+        if (loanRepository.existsByBookIdAndStatus(id, LoanStatus.ACTIVE)) {
+            throw new ConflictException("Book has active loans");
+        }
+
         book.softDelete(Instant.now());
         bookRepository.flush();
         catalogVersionService.increment();

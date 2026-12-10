@@ -6,6 +6,7 @@ import com.library_management.auth.dto.RefreshTokenRequest;
 import com.library_management.auth.dto.TokenResponse;
 import com.library_management.auth.repository.RefreshTokenRepository;
 import com.library_management.integration.AbstractIntegrationTest;
+import com.library_management.loan.repository.LoanRepository;
 import com.library_management.user.entity.Role;
 import com.library_management.user.entity.User;
 import com.library_management.user.repository.UserRepository;
@@ -55,9 +56,12 @@ class AuthenticationIntegrationTest
     @Autowired
     private JwtDecoder jwtDecoder;
 
+    @Autowired
+    private LoanRepository loanRepository;
+
     @BeforeEach
     void setUp() {
-
+        loanRepository.deleteAllInBatch();
         refreshTokenRepository.deleteAllInBatch();
 
         userRepository.deleteAllInBatch();

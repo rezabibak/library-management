@@ -14,6 +14,8 @@ import com.library_management.catalog.repository.BookRepository;
 import com.library_management.common.exception.ConflictException;
 import com.library_management.common.exception.ResourceNotFoundException;
 
+import com.library_management.loan.entity.LoanStatus;
+import com.library_management.loan.repository.LoanRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -46,6 +48,9 @@ class BookServiceTest {
 
     @Mock
     private CatalogCachedReader cachedReader;
+
+    @Mock
+    private LoanRepository loanRepository;
 
     @InjectMocks
     private BookService bookService;
@@ -240,6 +245,27 @@ class BookServiceTest {
         when(bookRepository
                 .findActiveByIdForUpdate(1L))
                 .thenReturn(Optional.of(book));
+
+        assertThrows(
+                ConflictException.class,
+                () -> bookService.deleteBook(1L)
+        );
+
+        assertFalse(book.isDeleted());
+
+        verify(bookRepository, never()).flush();
+        verify(catalogVersionService, never()).increment();
+    }
+
+    @Test
+    void shouldRejectDeletionWhenActiveLoanExists() {
+
+        Book book = createBook();
+        when(bookRepository
+                .findActiveByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
+
+        when(loanRepository.existsByBookIdAndStatus(1L, LoanStatus.ACTIVE)).thenReturn(true);
 
         assertThrows(
                 ConflictException.class,

@@ -73,6 +73,9 @@ app:
       email: ${ADMIN_EMAIL:admin@library.local}
       password: ${ADMIN_PASSWORD:}
 
+  loan:
+    duration: 14d
+
 logging:
   level:
     org.springframework.security: DEBUG

@@ -8,6 +8,7 @@ import com.library_management.catalog.repository.BookRepository;
 import com.library_management.catalog.service.BookService;
 import com.library_management.integration.AbstractIntegrationTest;
 
+import com.library_management.loan.repository.LoanRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -35,9 +36,12 @@ class BookSearchIntegrationTest
     @Autowired
     private TransactionTemplate transactionTemplate;
 
+    @Autowired
+    private LoanRepository loanRepository;
+
     @BeforeEach
     void setUp() {
-
+        loanRepository.deleteAllInBatch();
         bookRepository.deleteAllInBatch();
 
         Book cleanCode = new Book(
