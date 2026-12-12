@@ -16,6 +16,8 @@ import com.library_management.common.exception.ResourceNotFoundException;
 
 import com.library_management.loan.entity.LoanStatus;
 import com.library_management.loan.repository.LoanRepository;
+import com.library_management.reservation.entity.ReservationStatus;
+import com.library_management.reservation.repository.ReservationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -25,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,6 +54,9 @@ class BookServiceTest {
 
     @Mock
     private LoanRepository loanRepository;
+
+    @Mock
+    private ReservationRepository reservationRepository;
 
     @InjectMocks
     private BookService bookService;
@@ -277,4 +283,43 @@ class BookServiceTest {
         verify(bookRepository, never()).flush();
         verify(catalogVersionService, never()).increment();
     }
+
+
+    @Test
+    void shouldRejectDeletionWhenActiveReservationExists() {
+
+        Book book = createBook();
+
+        when(bookRepository
+                .findActiveByIdForUpdate(1L))
+                .thenReturn(Optional.of(book));
+
+        when(reservationRepository
+                .existsByBookIdAndStatusIn(
+                        1L,
+                        List.of(
+                                ReservationStatus.WAITING,
+                                ReservationStatus.ALLOCATED
+                        )
+                ))
+                .thenReturn(true);
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> bookService.deleteBook(1L)
+        );
+
+        assertEquals(
+                "Book has active reservations",
+                exception.getMessage()
+        );
+
+        assertFalse(book.isDeleted());
+
+        verify(bookRepository, never()).flush();
+
+        verify(catalogVersionService, never())
+                .increment();
+    }
+
 }

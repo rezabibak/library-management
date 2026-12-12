@@ -19,6 +19,7 @@ import com.library_management.loan.dto.LoanResponse;
 import com.library_management.loan.entity.LoanStatus;
 import com.library_management.loan.repository.LoanRepository;
 
+import com.library_management.reservation.repository.ReservationRepository;
 import com.library_management.user.entity.Role;
 import com.library_management.user.entity.User;
 import com.library_management.user.repository.UserRepository;
@@ -76,6 +77,9 @@ class LoanHttpIntegrationTest
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private ReservationRepository reservationRepository;
+
     private String passwordHash;
 
     private String userToken;
@@ -86,6 +90,8 @@ class LoanHttpIntegrationTest
 
     @BeforeEach
     void setUp() {
+
+        reservationRepository.deleteAllInBatch();
 
         jdbcTemplate.update(
                 "DELETE FROM idempotency_records"

@@ -16,6 +16,7 @@ import com.library_management.common.exception.ResourceNotFoundException;
 import com.library_management.integration.AbstractIntegrationTest;
 
 import com.library_management.loan.repository.LoanRepository;
+import com.library_management.reservation.repository.ReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -59,10 +60,14 @@ class BookCacheIntegrationTest
     @Autowired
     private LoanRepository loanRepository;
 
+    @Autowired
+    private ReservationRepository reservationRepository;
+
     private Long bookId;
 
     @BeforeEach
     void setUp() {
+        reservationRepository.deleteAllInBatch();
         loanRepository.deleteAllInBatch();
         bookRepository.deleteAllInBatch();
 

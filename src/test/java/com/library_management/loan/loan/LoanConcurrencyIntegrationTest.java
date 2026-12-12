@@ -1,5 +1,5 @@
 
-package com.library_management.integration.loan;
+package com.library_management.loan.loan;
 
 import com.library_management.catalog.dto.CreateBookRequest;
 import com.library_management.catalog.repository.BookRepository;
@@ -12,6 +12,7 @@ import com.library_management.loan.entity.LoanStatus;
 import com.library_management.loan.repository.LoanRepository;
 import com.library_management.loan.service.LoanService;
 
+import com.library_management.reservation.repository.ReservationRepository;
 import com.library_management.user.entity.Role;
 import com.library_management.user.entity.User;
 import com.library_management.user.repository.UserRepository;
@@ -55,9 +56,12 @@ class LoanConcurrencyIntegrationTest
     @Autowired
     private LoanService loanService;
 
+    @Autowired
+    private ReservationRepository reservationRepository;
+
     @BeforeEach
     void setUp() {
-
+        reservationRepository.deleteAllInBatch();
         loanRepository.deleteAllInBatch();
 
         refreshTokenRepository.deleteAllInBatch();

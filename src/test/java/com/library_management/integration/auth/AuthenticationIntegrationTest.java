@@ -7,6 +7,7 @@ import com.library_management.auth.dto.TokenResponse;
 import com.library_management.auth.repository.RefreshTokenRepository;
 import com.library_management.integration.AbstractIntegrationTest;
 import com.library_management.loan.repository.LoanRepository;
+import com.library_management.reservation.repository.ReservationRepository;
 import com.library_management.user.entity.Role;
 import com.library_management.user.entity.User;
 import com.library_management.user.repository.UserRepository;
@@ -59,8 +60,12 @@ class AuthenticationIntegrationTest
     @Autowired
     private LoanRepository loanRepository;
 
+    @Autowired
+    private ReservationRepository reservationRepository;
+
     @BeforeEach
     void setUp() {
+        reservationRepository.deleteAllInBatch();
         loanRepository.deleteAllInBatch();
         refreshTokenRepository.deleteAllInBatch();
 

@@ -15,6 +15,8 @@ import com.library_management.common.exception.ResourceNotFoundException;
 
 import com.library_management.loan.entity.LoanStatus;
 import com.library_management.loan.repository.LoanRepository;
+import com.library_management.reservation.entity.ReservationStatus;
+import com.library_management.reservation.repository.ReservationRepository;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +38,7 @@ public class BookService {
     private final CatalogCacheKeyFactory cacheKeyFactory;
     private final CatalogCachedReader cachedReader;
     private final LoanRepository loanRepository;
+    private final ReservationRepository reservationRepository;
 
     @Transactional
     public BookResponse createBook(
@@ -141,17 +145,40 @@ public class BookService {
         }
     }
 
+
     @Transactional
     public void deleteBook(Long id) {
+
         Book book = findBookForUpdate(id);
-        if (loanRepository.existsByBookIdAndStatus(id, LoanStatus.ACTIVE)) {
-            throw new ConflictException("Book has active loans");
+
+        if (loanRepository.existsByBookIdAndStatus(
+                id,
+                LoanStatus.ACTIVE)) {
+
+            throw new ConflictException(
+                    "Book has active loans"
+            );
+        }
+
+        if (reservationRepository.existsByBookIdAndStatusIn(
+                id,
+                List.of(
+                        ReservationStatus.WAITING,
+                        ReservationStatus.ALLOCATED
+                ))) {
+
+            throw new ConflictException(
+                    "Book has active reservations"
+            );
         }
 
         book.softDelete(Instant.now());
+
         bookRepository.flush();
+
         catalogVersionService.increment();
     }
+
 
     private Book findBookForUpdate(Long id) {
 

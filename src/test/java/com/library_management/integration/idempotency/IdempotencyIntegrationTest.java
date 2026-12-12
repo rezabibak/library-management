@@ -21,6 +21,7 @@ import com.library_management.loan.dto.BorrowRequest;
 import com.library_management.loan.repository.LoanRepository;
 import com.library_management.loan.service.LoanService;
 
+import com.library_management.reservation.repository.ReservationRepository;
 import com.library_management.user.entity.Role;
 import com.library_management.user.entity.User;
 import com.library_management.user.repository.UserRepository;
@@ -78,10 +79,15 @@ class IdempotencyIntegrationTest
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private ReservationRepository reservationRepository;
+
     private Long bookId;
 
     @BeforeEach
     void setUp() {
+
+        reservationRepository.deleteAllInBatch();
 
         jdbcTemplate.update(
                 "DELETE FROM idempotency_records"
