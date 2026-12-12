@@ -148,4 +148,40 @@ public class Loan {
 
         this.fineAmount = amount;
     }
+
+
+    /**
+     * Settles the outstanding fine after the book
+     * has been returned to the library.
+     */
+    public void payFine(Instant now) {
+
+        // A fine cannot be finalized while the loan
+        // is still accumulating overdue charges.
+        if (status != LoanStatus.RETURNED) {
+
+            throw new ConflictException("Loan must be returned before paying the fine");
+        }
+
+        if (fineAmount.signum() <= 0) {
+
+            throw new ConflictException("Loan has no fine to pay");
+        }
+
+        // Prevent the same fine from being settled twice.
+        if (finePaidAt != null) {
+
+            throw new ConflictException("Fine is already paid");
+        }
+
+        if (now.isBefore(returnedAt)) {
+
+            throw new IllegalArgumentException("Payment date cannot be before return date");
+        }
+
+        // Keep the original amount for historical records.
+        // The payment timestamp marks the fine as settled.
+        this.finePaidAt = now;
+    }
+
 }

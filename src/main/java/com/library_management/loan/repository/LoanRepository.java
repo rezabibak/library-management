@@ -14,7 +14,9 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface LoanRepository
@@ -70,4 +72,58 @@ public interface LoanRepository
             String username,
             Pageable pageable
     );
+
+
+    // Fetch outstanding fines for the authenticated user.
+    // Load the related entities to avoid N+1 queries.
+    @EntityGraph(attributePaths = {"user", "book"})
+    Page<Loan>
+    findAllByUserUsernameAndFineAmountGreaterThanAndFinePaidAtIsNull(
+            String username,
+            BigDecimal minimumAmount,
+            Pageable pageable
+    );
+
+    // Allow librarians to inspect outstanding fines
+    // belonging to a specific library member.
+    @EntityGraph(attributePaths = {"user", "book"})
+    Page<Loan>
+    findAllByUserIdAndFineAmountGreaterThanAndFinePaidAtIsNull(
+            Long userId,
+            BigDecimal minimumAmount,
+            Pageable pageable
+    );
+
+    // Return only candidate IDs so scheduled processing
+    // does not load every overdue loan into memory.
+    @Query("""
+        SELECT l.id
+        FROM Loan l
+        WHERE l.status = :status
+          AND l.dueAt < :now
+        ORDER BY l.id ASC
+        """)
+    List<Long> findOverdueLoanIds(
+            @Param("status") LoanStatus status,
+            @Param("now") Instant now,
+            Pageable pageable
+    );
+
+    // Keyset pagination prevents already processed loans
+    // from blocking subsequent batches.
+    @Query("""
+        SELECT l.id
+        FROM Loan l
+        WHERE l.status = :status
+          AND l.dueAt < :now
+          AND l.id > :afterId
+        ORDER BY l.id ASC
+        """)
+    List<Long> findOverdueLoanIdsAfter(
+            @Param("status") LoanStatus status,
+            @Param("now") Instant now,
+            @Param("afterId") Long afterId,
+            Pageable pageable
+    );
+
 }
