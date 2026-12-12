@@ -4,6 +4,7 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -118,6 +119,22 @@ public class GlobalExceptionHandler extends RuntimeException {
                 );
 
         problem.setTitle("Concurrency conflict");
+
+        return problem;
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ProblemDetail handleMissingHeader(
+            MissingRequestHeaderException exception) {
+
+        ProblemDetail problem =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.BAD_REQUEST,
+                        "Required header is missing: "
+                                + exception.getHeaderName()
+                );
+
+        problem.setTitle("Missing request header");
 
         return problem;
     }

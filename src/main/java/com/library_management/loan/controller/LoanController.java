@@ -3,6 +3,8 @@ package com.library_management.loan.controller;
 
 import com.library_management.catalog.dto.PageResponse;
 
+import com.library_management.common.idempotency.IdempotencyOperation;
+import com.library_management.common.idempotency.IdempotencyService;
 import com.library_management.loan.dto.BorrowRequest;
 import com.library_management.loan.dto.LoanResponse;
 import com.library_management.loan.service.LoanService;
@@ -14,7 +16,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
-import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 import org.springframework.web.bind.annotation.*;
@@ -28,18 +31,41 @@ import java.security.Principal;
 public class LoanController {
 
     private final LoanService loanService;
+    private final IdempotencyService idempotencyService;
+
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public LoanResponse borrow(
+    public ResponseEntity<String> borrow(
             Principal principal,
-            @Valid @RequestBody BorrowRequest request) {
 
-        return loanService.borrow(
+            @RequestHeader("Idempotency-Key")
+            String idempotencyKey,
+
+            @Valid @RequestBody
+            BorrowRequest request) {
+
+        var result = idempotencyService.execute(
                 principal.getName(),
-                request.bookId()
+                IdempotencyOperation.BORROW,
+                idempotencyKey,
+                request,
+                201,
+                () -> loanService.borrow(
+                        principal.getName(),
+                        request.bookId()
+                )
         );
+
+        return ResponseEntity
+                .status(result.status())
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(
+                        "Idempotency-Replayed",
+                        Boolean.toString(result.replayed())
+                )
+                .body(result.body());
     }
+
 
     @GetMapping("/me")
     public PageResponse<LoanResponse> getMyLoans(
