@@ -14,10 +14,12 @@ import com.library_management.catalog.repository.BookRepository;
 import com.library_management.common.exception.ConflictException;
 import com.library_management.common.exception.ResourceNotFoundException;
 
+import com.library_management.common.time.DatabaseClock;
 import com.library_management.loan.entity.LoanStatus;
 import com.library_management.loan.repository.LoanRepository;
 import com.library_management.reservation.entity.ReservationStatus;
 import com.library_management.reservation.repository.ReservationRepository;
+import com.library_management.reservation.service.ReservationAllocationService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -27,6 +29,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -57,6 +60,12 @@ class BookServiceTest {
 
     @Mock
     private ReservationRepository reservationRepository;
+
+    @Mock
+    private ReservationAllocationService reservationAllocationService;
+
+    @Mock
+    private DatabaseClock databaseClock;
 
     @InjectMocks
     private BookService bookService;
@@ -189,6 +198,11 @@ class BookServiceTest {
         book.borrowCopy();
 
         book.borrowCopy();
+        Instant now = Instant.parse(
+                "2026-01-01T10:00:00Z"
+        );
+
+        when(databaseClock.now()).thenReturn(now);
 
         when(bookRepository
                 .findActiveByIdForUpdate(1L))
@@ -217,6 +231,8 @@ class BookServiceTest {
 
         verify(bookRepository).flush();
         verify(catalogVersionService).increment();
+        // Verify that inventory changes trigger queue allocation.
+        verify(reservationAllocationService).rebalance(book, now);
     }
 
     @Test

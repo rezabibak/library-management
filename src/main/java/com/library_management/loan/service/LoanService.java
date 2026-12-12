@@ -1,4 +1,3 @@
-
 package com.library_management.loan.service;
 
 import com.library_management.catalog.cache.CatalogVersionService;
@@ -6,11 +5,15 @@ import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.repository.BookRepository;
 import com.library_management.catalog.dto.PageResponse;
 
+import com.library_management.common.time.DatabaseClock;
 import com.library_management.loan.dto.LoanResponse;
 import com.library_management.loan.entity.Loan;
 import com.library_management.loan.mapper.LoanMapper;
 import com.library_management.loan.repository.LoanRepository;
 
+import com.library_management.reservation.entity.ReservationStatus;
+import com.library_management.reservation.repository.ReservationRepository;
+import com.library_management.reservation.service.ReservationAllocationService;
 import com.library_management.user.entity.User;
 import com.library_management.user.entity.Role;
 import com.library_management.user.repository.UserRepository;
@@ -47,22 +50,19 @@ public class LoanService {
 
     private final Duration loanDuration;
 
-    public LoanService(
-            LoanRepository loanRepository,
-            UserRepository userRepository,
-            BookRepository bookRepository,
-            LoanPolicy loanPolicy,
-            CatalogVersionService catalogVersionService,
-            FineCalculator fineCalculator,
-            @Value("${app.loan.duration}")
-            Duration loanDuration) {
+    private final ReservationRepository reservationRepository;
 
-        if (loanDuration.isZero()
-                || loanDuration.isNegative()) {
+    private final ReservationAllocationService reservationAllocationService;
 
-            throw new IllegalArgumentException(
-                    "Loan duration must be positive"
-            );
+    private final DatabaseClock databaseClock;
+
+    public LoanService(LoanRepository loanRepository, UserRepository userRepository, BookRepository bookRepository, LoanPolicy loanPolicy, CatalogVersionService catalogVersionService, FineCalculator fineCalculator, ReservationRepository reservationRepository, ReservationAllocationService reservationAllocationService, DatabaseClock databaseClock,
+
+                       @Value("${app.loan.duration}") Duration loanDuration) {
+
+        if (loanDuration.isZero() || loanDuration.isNegative()) {
+
+            throw new IllegalArgumentException("Loan duration must be positive");
         }
 
         this.loanRepository = loanRepository;
@@ -71,203 +71,149 @@ public class LoanService {
         this.loanPolicy = loanPolicy;
         this.catalogVersionService = catalogVersionService;
         this.fineCalculator = fineCalculator;
+
+        this.reservationRepository = reservationRepository;
+
+        this.reservationAllocationService = reservationAllocationService;
+
+        this.databaseClock = databaseClock;
+
         this.loanDuration = loanDuration;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoanResponse borrow(
-            String username,
-            Long bookId) {
+    public LoanResponse borrow(String username, Long bookId) {
 
         // 1. Lock user
-        User user = userRepository
-                .findByUsernameForUpdate(username)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "User not found"
-                        )
-                );
+        User user = userRepository.findByUsernameForUpdate(username).orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         return createLoan(user, bookId);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public LoanResponse borrowForUser(
-            Long userId,
-            Long bookId) {
+    public LoanResponse borrowForUser(Long userId, Long bookId) {
 
         // 1. Lock user
-        User user = userRepository
-                .findByIdForUpdate(userId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "User not found"
-                        )
-                );
+        User user = userRepository.findByIdForUpdate(userId).orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         return createLoan(user, bookId);
     }
 
-    private LoanResponse createLoan(
-            User user,
-            Long bookId) {
+
+    private LoanResponse createLoan(User user, Long bookId) {
 
         if (!user.isEnabled()) {
 
-            throw new BusinessRuleException(
-                    "User account is disabled"
-            );
+            throw new BusinessRuleException("User account is disabled");
         }
 
         if (user.getRole() != Role.USER) {
 
-            throw new BusinessRuleException(
-                    "Only regular users can borrow books"
-            );
+            throw new BusinessRuleException("Only regular users can borrow books");
         }
 
-        // 2. Lock book
+        // The user is already locked by the caller.
+        // Acquire the book lock before changing inventory.
         Book book = findBookForUpdate(bookId);
 
-        Instant now = Instant.now();
+        Instant now = databaseClock.now();
 
-        // 3. Check business rules
-        loanPolicy.validateBorrowing(
-                user.getId(),
-                bookId,
-                now
-        );
+        // Reservation holders must satisfy the same business
+        // rules as regular borrowers.
+        loanPolicy.validateBorrowing(user.getId(), bookId, now);
 
-        // 4. Decrease available stock
-        book.borrowCopy();
+        // Process expired allocations and give the waiting
+        // queue priority before allowing a regular borrow.
+        reservationAllocationService.rebalance(book, now);
 
-        // 5. Create loan
-        Loan loan = new Loan(
-                user,
-                book,
-                now,
-                now.plus(loanDuration)
-        );
+        var allocatedReservation = reservationRepository.findByUserIdAndBookIdAndStatus(user.getId(), bookId, ReservationStatus.ALLOCATED);
 
-        Loan savedLoan =
-                loanRepository.saveAndFlush(loan);
+        if (allocatedReservation.isPresent()) {
 
-        // 6. Invalidate catalog cache
+            // This copy was already removed from available stock
+            // when the reservation was allocated.
+            // Do not decrement inventory a second time.
+            allocatedReservation.get().fulfill(now);
+
+        } else {
+
+            // A regular borrower must use a genuinely free copy.
+            book.borrowCopy();
+        }
+
+        Loan loan = new Loan(user, book, now, now.plus(loanDuration));
+
+        Loan savedLoan = loanRepository.saveAndFlush(loan);
+
+        // Keep the inventory update and cache version change
+        // inside the same database transaction.
         catalogVersionService.increment();
 
-        return LoanMapper.toResponse(
-                savedLoan,
-                now
-        );
+        return LoanMapper.toResponse(savedLoan, now);
     }
+
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LoanResponse returnLoan(Long loanId) {
 
-        // Read immutable foreign keys only
-        LoanRepository.LoanReference reference =
-                loanRepository
-                        .findReferenceById(loanId)
-                        .orElseThrow(() ->
-                                loanNotFound(loanId)
-                        );
+        // Read immutable foreign keys before acquiring locks.
+        var reference = loanRepository.findReferenceById(loanId).orElseThrow(() -> loanNotFound(loanId));
 
-        // 1. Lock user
-        userRepository
-                .findByIdForUpdate(
-                        reference.getUserId()
-                )
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "User not found"
-                        )
-                );
+        // Maintain the global lock order:
+        // User -> Book -> Loan -> Reservation.
+        userRepository.findByIdForUpdate(reference.getUserId()).orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-        // 2. Lock book
-        Book book = findBookForUpdate(
-                reference.getBookId()
-        );
+        Book book = findBookForUpdate(reference.getBookId());
 
-        // 3. Lock loan
-        Loan loan = loanRepository
-                .findByIdForUpdate(loanId)
-                .orElseThrow(() ->
-                        loanNotFound(loanId)
-                );
+        Loan loan = loanRepository.findByIdForUpdate(loanId).orElseThrow(() -> loanNotFound(loanId));
 
         if (!loan.isActive()) {
 
-            throw new ConflictException(
-                    "Loan is already returned"
-            );
+            throw new ConflictException("Loan is already returned");
         }
 
-        Instant now = Instant.now();
+        Instant now = databaseClock.now();
 
-        // 4. Calculate final fine
-        loan.updateFine(
-                fineCalculator.calculate(
-                        loan.getDueAt(),
-                        now
-                ).max(loan.getFineAmount())
-        );
+        // Calculate the final fine even if the scheduled
+        // overdue job has not processed this loan yet.
+        loan.updateFine(fineCalculator.calculate(loan.getDueAt(), now).max(loan.getFineAmount()));
 
-        // 5. Mark loan as returned
         loan.markReturned(now);
 
-        // 6. Restore inventory
+        // Release the returned copy before checking the queue.
         book.returnCopy();
 
-        // Flush all managed entity changes
         loanRepository.flush();
 
-        // 7. Invalidate catalog cache
+        // Waiting users have priority over general borrowers.
+        reservationAllocationService.rebalance(book, now);
+
+        loanRepository.flush();
+
+        // Invalidate cached catalog data only after all inventory
+        // and reservation changes have been prepared.
         catalogVersionService.increment();
 
-        return LoanMapper.toResponse(
-                loan,
-                now
-        );
+        return LoanMapper.toResponse(loan, now);
     }
 
-    public PageResponse<LoanResponse> getMyLoans(
-            String username,
-            Pageable pageable) {
+
+    public PageResponse<LoanResponse> getMyLoans(String username, Pageable pageable) {
 
         Instant now = Instant.now();
 
-        var page = loanRepository
-                .findAllByUserUsername(
-                        username,
-                        pageable
-                )
-                .map(loan ->
-                        LoanMapper.toResponse(
-                                loan,
-                                now
-                        )
-                );
+        var page = loanRepository.findAllByUserUsername(username, pageable).map(loan -> LoanMapper.toResponse(loan, now));
 
         return PageResponse.from(page);
     }
 
     private Book findBookForUpdate(Long bookId) {
 
-        return bookRepository
-                .findActiveByIdForUpdate(bookId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Book not found with id: "
-                                        + bookId
-                        )
-                );
+        return bookRepository.findActiveByIdForUpdate(bookId).orElseThrow(() -> new ResourceNotFoundException("Book not found with id: " + bookId));
     }
 
-    private ResourceNotFoundException loanNotFound(
-            Long loanId) {
+    private ResourceNotFoundException loanNotFound(Long loanId) {
 
-        return new ResourceNotFoundException(
-                "Loan not found with id: " + loanId
-        );
+        return new ResourceNotFoundException("Loan not found with id: " + loanId);
     }
 }

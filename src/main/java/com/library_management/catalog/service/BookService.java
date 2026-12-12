@@ -13,10 +13,12 @@ import com.library_management.catalog.validation.IsbnUtils;
 import com.library_management.common.exception.ConflictException;
 import com.library_management.common.exception.ResourceNotFoundException;
 
+import com.library_management.common.time.DatabaseClock;
 import com.library_management.loan.entity.LoanStatus;
 import com.library_management.loan.repository.LoanRepository;
 import com.library_management.reservation.entity.ReservationStatus;
 import com.library_management.reservation.repository.ReservationRepository;
+import com.library_management.reservation.service.ReservationAllocationService;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -39,6 +41,8 @@ public class BookService {
     private final CatalogCachedReader cachedReader;
     private final LoanRepository loanRepository;
     private final ReservationRepository reservationRepository;
+    private final ReservationAllocationService reservationAllocationService;
+    private final DatabaseClock databaseClock;
 
     @Transactional
     public BookResponse createBook(
@@ -101,28 +105,19 @@ public class BookService {
         return cachedReader.search(cacheKey, request, pageable);
     }
 
+
     @Transactional
-    public BookResponse updateBook(
-            Long id,
-            UpdateBookRequest request) {
-
+    public BookResponse updateBook(Long id, UpdateBookRequest request) {
         Book book = findBookForUpdate(id);
+        String isbn = IsbnUtils.normalize(request.isbn());
 
-        String isbn = IsbnUtils.normalize(
-                request.isbn()
-        );
-
-        if (bookRepository.existsByIsbnAndIdNot(
-                isbn, id)) {
-
-            throw new ConflictException(
-                    "ISBN already exists"
-            );
+        if (bookRepository.existsByIsbnAndIdNot(isbn, id)) {
+            throw new ConflictException("ISBN already exists");
         }
 
-        book.updateTotalCopies(
-                request.totalCopies()
-        );
+        // Preserve copies currently held by active loans
+        // and allocated reservations.
+        book.updateTotalCopies(request.totalCopies());
 
         book.updateDetails(
                 request.title().strip(),
@@ -132,16 +127,23 @@ public class BookService {
         );
 
         try {
+
+            // Newly added copies must be offered to waiting
+            // reservations before becoming generally available.
+            reservationAllocationService.rebalance(
+                    book,
+                    databaseClock.now()
+            );
+
             bookRepository.flush();
+
             catalogVersionService.increment();
 
             return BookMapper.toResponse(book);
 
         } catch (DataIntegrityViolationException exception) {
 
-            throw new ConflictException(
-                    "Book data conflicts with database constraints"
-            );
+            throw new ConflictException("Book data conflicts with database constraints");
         }
     }
 

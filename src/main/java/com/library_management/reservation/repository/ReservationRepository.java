@@ -129,4 +129,13 @@ public interface ReservationRepository
             @Param("createdAt") Instant createdAt,
             @Param("reservationId") Long reservationId
     );
+
+    // Find expired allocations for a specific book.
+    // The caller must acquire the book lock first.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Reservation> findAllByBookIdAndStatusAndExpiresAtLessThanEqualOrderByExpiresAtAscIdAsc(
+            Long bookId,
+            ReservationStatus status,
+            Instant now
+    );
 }

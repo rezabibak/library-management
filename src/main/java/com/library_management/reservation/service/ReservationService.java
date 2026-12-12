@@ -1,6 +1,7 @@
 
 package com.library_management.reservation.service;
 
+import com.library_management.catalog.cache.CatalogVersionService;
 import com.library_management.catalog.dto.PageResponse;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.repository.BookRepository;
@@ -55,6 +56,10 @@ public class ReservationService {
 
     private final DatabaseClock databaseClock;
 
+    private final ReservationAllocationService reservationAllocationService;
+
+    private final CatalogVersionService catalogVersionService;
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse createReservation(
             String username,
@@ -69,6 +74,17 @@ public class ReservationService {
         // for the same book.
         Book book = findBookForUpdate(bookId);
 
+        // Process pending allocations before admitting
+        // a new user into the waiting queue.
+        if (reservationAllocationService.rebalance(
+                book,
+                databaseClock.now())) {
+
+            reservationRepository.flush();
+
+            catalogVersionService.increment();
+        }
+
         if (book.isAvailable()) {
 
             throw new ConflictException(
@@ -82,6 +98,27 @@ public class ReservationService {
 
             throw new ConflictException(
                     "Book has no physical copies"
+            );
+        }
+
+        // Reservations are only allowed when physical copies
+        // are already committed to active loans or allocations.
+        boolean hasActiveLoans =
+                loanRepository.existsByBookIdAndStatus(
+                        bookId,
+                        LoanStatus.ACTIVE
+                );
+
+        boolean hasAllocatedCopies =
+                reservationRepository.existsByBookIdAndStatusIn(
+                        bookId,
+                        List.of(ReservationStatus.ALLOCATED)
+                );
+
+        if (!hasActiveLoans && !hasAllocatedCopies) {
+
+            throw new ConflictException(
+                    "Book has no borrowed or allocated copies"
             );
         }
 
@@ -187,6 +224,7 @@ public class ReservationService {
         return PageResponse.from(page);
     }
 
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void cancelReservation(
             String username,
@@ -200,17 +238,14 @@ public class ReservationService {
                         reservationNotFound(reservationId)
                 );
 
-        // Return 404 instead of exposing the existence
-        // of a reservation owned by another user.
+        // Never expose another user's reservation.
         if (!user.getId().equals(
                 reference.getUserId())) {
 
             throw reservationNotFound(reservationId);
         }
 
-        // Keep the lock order consistent:
-        // User -> Book -> Reservation.
-        findBookForUpdate(
+        Book book = findBookForUpdate(
                 reference.getBookId()
         );
 
@@ -223,22 +258,49 @@ public class ReservationService {
                                 )
                         );
 
-        // Allocated reservations hold a physical copy.
-        // Their cancellation requires inventory redistribution,
-        // which will be implemented in the allocation service.
-        if (!reservation.isWaiting()) {
+        if (!reservation.isActive()) {
 
             throw new ConflictException(
-                    "Only waiting reservations "
-                            + "can be cancelled"
+                    "Reservation is not active"
             );
         }
 
-        reservation.cancel(databaseClock.now());
+        Instant now = databaseClock.now();
 
-        // The managed entity is updated through dirty checking.
+        boolean wasAllocated =
+                reservation.isAllocated();
+
+        // Preserve the correct terminal state when the
+        // reservation has already reached its deadline.
+        if (reservation.isExpired(now)) {
+
+            reservation.expire(now);
+
+        } else {
+
+            reservation.cancel(now);
+        }
+
         reservationRepository.flush();
+
+        if (wasAllocated) {
+
+            // Only allocated reservations hold a physical copy.
+            // Return the copy and pass it to the next waiting user.
+            reservationAllocationService
+                    .releaseAllocatedCopy(
+                            book,
+                            now
+                    );
+
+            reservationRepository.flush();
+
+            catalogVersionService.increment();
+        }
+
+        // Cancelling a waiting reservation does not change stock.
     }
+
 
     private Long calculateQueuePosition(
             Reservation reservation) {
