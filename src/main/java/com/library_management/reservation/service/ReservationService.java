@@ -5,6 +5,7 @@ import com.library_management.catalog.dto.PageResponse;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.repository.BookRepository;
 
+import com.library_management.common.time.DatabaseClock;
 import com.library_management.reservation.dto.ReservationResponse;
 import com.library_management.reservation.entity.Reservation;
 import com.library_management.reservation.entity.ReservationStatus;
@@ -25,14 +26,12 @@ import com.library_management.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.data.domain.Pageable;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 
 @Service
@@ -54,7 +53,7 @@ public class ReservationService {
 
     private final LoanRepository loanRepository;
 
-    private final JdbcTemplate jdbcTemplate;
+    private final DatabaseClock databaseClock;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse createReservation(
@@ -118,7 +117,7 @@ public class ReservationService {
 
         // Use the database clock after acquiring the book lock
         // to avoid clock differences between application instances.
-        Instant now = databaseNow();
+        Instant now = databaseClock.now();
 
         Reservation reservation = new Reservation(
                 user,
@@ -235,7 +234,7 @@ public class ReservationService {
             );
         }
 
-        reservation.cancel(databaseNow());
+        reservation.cancel(databaseClock.now());
 
         // The managed entity is updated through dirty checking.
         reservationRepository.flush();
@@ -300,26 +299,6 @@ public class ReservationService {
         }
     }
 
-    private Instant databaseNow() {
-
-        OffsetDateTime timestamp =
-                jdbcTemplate.queryForObject(
-                        "SELECT clock_timestamp()",
-                        (rs, rowNum) -> rs.getObject(
-                                1,
-                                OffsetDateTime.class
-                        )
-                );
-
-        if (timestamp == null) {
-
-            throw new IllegalStateException(
-                    "Failed to read database time"
-            );
-        }
-
-        return timestamp.toInstant();
-    }
 
     private ResourceNotFoundException reservationNotFound(
             Long reservationId) {
