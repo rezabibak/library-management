@@ -98,5 +98,11 @@ app:
       fixed-delay: 30s
 
 logging:
+  pattern:
+    level: "%5p [correlationId=%X{correlationId:-none}]"
+
   level:
+    root: INFO
+    com.library_management: INFO
+    org.hibernate.SQL: WARN
     org.springframework.security: DEBUG

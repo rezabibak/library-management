@@ -8,6 +8,7 @@ import com.library_management.audit.entity.AuditAction;
 import com.library_management.audit.entity.AuditResourceType;
 import com.library_management.audit.repository.AuditLogRepository;
 
+import com.library_management.common.logging.CorrelationId;
 import lombok.RequiredArgsConstructor;
 
 import org.slf4j.MDC;
@@ -102,10 +103,9 @@ public class AuditService {
         String serializedDetails =
                 serialize(details);
 
-        // Correlation IDs will be populated by the
-        // request tracing filter in the observability module.
+        // Associate the audit event with the originating HTTP request.
         String correlationId =
-                MDC.get("correlationId");
+                MDC.get(CorrelationId.MDC_KEY);
 
         auditLogRepository.insert(
                 actor.name(),

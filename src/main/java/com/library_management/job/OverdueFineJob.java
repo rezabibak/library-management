@@ -1,6 +1,7 @@
 
 package com.library_management.job;
 
+import com.library_management.common.logging.JobCorrelationContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -43,9 +44,17 @@ public class OverdueFineJob {
     )
     public void execute() {
 
-        // Detect missing or incorrectly configured
-        // distributed locking before processing records.
         LockAssert.assertLocked();
+
+        // Keep all processing inside the distributed lock.
+        JobCorrelationContext.run(
+                "overdue-fine-job",
+                this::executeInternal
+        );
+    }
+
+
+    private void executeInternal() {
 
         long startedAt = System.nanoTime();
 
@@ -65,7 +74,6 @@ public class OverdueFineJob {
                     "Overdue fine job completed: "
                             + "processed={}, updated={}, "
                             + "skipped={}, failed={}, durationMs={}",
-
                     result.processed(),
                     result.updated(),
                     result.skipped(),
@@ -83,4 +91,5 @@ public class OverdueFineJob {
             throw exception;
         }
     }
+
 }

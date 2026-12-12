@@ -1,6 +1,7 @@
 
 package com.library_management.job;
 
+import com.library_management.common.logging.JobCorrelationContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -42,8 +43,17 @@ public class ReservationExpirationJob {
     )
     public void execute() {
 
-        // Ensure this method runs under a distributed lock.
         LockAssert.assertLocked();
+
+        // Group all expiration-related events under one ID.
+        JobCorrelationContext.run(
+                "reservation-expiration-job",
+                this::executeInternal
+        );
+    }
+
+
+    private void executeInternal() {
 
         long startedAt = System.nanoTime();
 
@@ -59,15 +69,12 @@ public class ReservationExpirationJob {
                     (System.nanoTime() - startedAt)
                             / 1_000_000;
 
-            // Avoid excessive informational logs when
-            // there are no expired reservations to process.
             if (result.processed() > 0) {
 
                 log.info(
                         "Reservation expiration job completed: "
                                 + "processed={}, updated={}, "
                                 + "skipped={}, failed={}, durationMs={}",
-
                         result.processed(),
                         result.updated(),
                         result.skipped(),
@@ -92,4 +99,5 @@ public class ReservationExpirationJob {
             throw exception;
         }
     }
+
 }
