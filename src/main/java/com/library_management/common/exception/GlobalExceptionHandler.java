@@ -100,7 +100,7 @@ public class GlobalExceptionHandler extends RuntimeException {
     @ExceptionHandler(BusinessRuleException.class)
     public ProblemDetail handleBusinessRule(BusinessRuleException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.UNAUTHORIZED,
+                HttpStatus.UNPROCESSABLE_ENTITY,
                 exception.getMessage()
         );
         problem.setTitle("Business rule violation");
