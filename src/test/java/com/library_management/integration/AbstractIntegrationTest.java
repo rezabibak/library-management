@@ -1,11 +1,14 @@
 
 package com.library_management.integration;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -18,10 +21,7 @@ import java.security.KeyPairGenerator;
 
 import java.util.Base64;
 
-@SpringBootTest(
-        webEnvironment =
-                SpringBootTest.WebEnvironment.RANDOM_PORT
-)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public abstract class AbstractIntegrationTest {
 
     protected static final PostgreSQLContainer<?> POSTGRES =
@@ -31,14 +31,18 @@ public abstract class AbstractIntegrationTest {
                     .withPassword("test_password");
 
     protected static final GenericContainer<?> REDIS =
-            new GenericContainer<>(
-                    DockerImageName.parse("redis:7-alpine")
-            )
+            new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
                     .withExposedPorts(6379);
 
     private static final Path PUBLIC_KEY;
 
     private static final Path PRIVATE_KEY;
+
+    @Autowired
+    private JdbcTemplate cleanupJdbcTemplate;
+
+    @Autowired
+    private TransactionTemplate cleanupTransactionTemplate;
 
     static {
 
@@ -159,4 +163,43 @@ public abstract class AbstractIntegrationTest {
                 () -> false
         );
     }
+
+
+    /**
+     * Resets business data between integration tests.
+     *
+     * This method must only be used against the isolated
+     * Testcontainers database.
+     */
+    protected void resetBusinessData() {
+
+        cleanupTransactionTemplate.executeWithoutResult(status -> {
+
+            // Delete dependent records before their parent records.
+            cleanupJdbcTemplate.update("DELETE FROM audit_logs");
+
+            cleanupJdbcTemplate.update("DELETE FROM idempotency_records");
+
+            cleanupJdbcTemplate.update("DELETE FROM reservations");
+
+            cleanupJdbcTemplate.update("DELETE FROM loans");
+
+            cleanupJdbcTemplate.update("DELETE FROM refresh_tokens");
+
+            cleanupJdbcTemplate.update("DELETE FROM books");
+
+            cleanupJdbcTemplate.update("DELETE FROM users");
+
+            // Advance the catalog version so cached responses
+            // from previous tests cannot be reused.
+            cleanupJdbcTemplate.update(
+                    """
+                    UPDATE catalog_version
+                    SET version = version + 1
+                    WHERE id = 1
+                    """
+            );
+        });
+    }
+
 }
