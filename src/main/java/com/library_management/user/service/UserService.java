@@ -1,5 +1,8 @@
 package com.library_management.user.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.common.exception.ConflictException;
 import com.library_management.common.exception.ResourceNotFoundException;
 import com.library_management.user.dto.CreateUserRequest;
@@ -17,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -24,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
 
     @Transactional
     public UserResponse createUser(CreateUserRequest request) {
@@ -48,6 +53,18 @@ public class UserService {
         );
         try {
             User savedUser = userRepository.saveAndFlush(user);
+            // Never include passwords or password hashes in audit details.
+            auditService.record(
+                    AuditAction.USER_CREATED,
+                    AuditResourceType.USER,
+                    savedUser.getId(),
+                    Map.of(
+                            "username", savedUser.getUsername(),
+                            "role", savedUser.getRole().name(),
+                            "enabled", savedUser.isEnabled()
+                    )
+            );
+
             return UserMapper.toResponse(savedUser);
         } catch (DataIntegrityViolationException exception) {
             throw new ConflictException("User data conflicts with existing data or constraints");
@@ -71,9 +88,26 @@ public class UserService {
 
         User user = findUser(id);
 
+        Role previousRole = user.getRole();
+
         user.setRole(role);
 
         userRepository.flush();
+
+        // Keep track of privilege changes for security investigations.
+        if (previousRole != user.getRole()) {
+
+            auditService.record(
+                    AuditAction.USER_ROLE_CHANGED,
+                    AuditResourceType.USER,
+                    user.getId(),
+                    Map.of(
+                            "username", user.getUsername(),
+                            "previousRole", previousRole.name(),
+                            "newRole", user.getRole().name()
+                    )
+            );
+        }
 
         return UserMapper.toResponse(user);
     }
@@ -83,9 +117,26 @@ public class UserService {
 
         User user = findUser(id);
 
+        boolean previousStatus = user.isEnabled();
+
         user.setEnabled(enabled);
 
         userRepository.flush();
+
+        // Record actual account status changes only.
+        if (previousStatus != user.isEnabled()) {
+
+            auditService.record(
+                    AuditAction.USER_STATUS_CHANGED,
+                    AuditResourceType.USER,
+                    user.getId(),
+                    Map.of(
+                            "username", user.getUsername(),
+                            "previousEnabled", previousStatus,
+                            "newEnabled", user.isEnabled()
+                    )
+            );
+        }
 
         return UserMapper.toResponse(user);
     }

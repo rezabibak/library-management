@@ -1,6 +1,9 @@
 
 package com.library_management.reservation.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.catalog.cache.CatalogVersionService;
 import com.library_management.catalog.dto.PageResponse;
 import com.library_management.catalog.entity.Book;
@@ -34,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -59,6 +63,8 @@ public class ReservationService {
     private final ReservationAllocationService reservationAllocationService;
 
     private final CatalogVersionService catalogVersionService;
+
+    private final AuditService auditService;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse createReservation(
@@ -167,6 +173,18 @@ public class ReservationService {
                         reservation
                 );
 
+        // Record the user's entry into the waiting queue.
+        auditService.record(
+                AuditAction.RESERVATION_CREATED,
+                AuditResourceType.RESERVATION,
+                saved.getId(),
+                Map.of(
+                        "userId", user.getId(),
+                        "bookId", bookId,
+                        "status", saved.getStatus().name()
+                )
+        );
+
         // A waiting reservation does not consume inventory,
         // so catalog cache invalidation is not required.
         return ReservationMapper.toResponse(
@@ -270,16 +288,40 @@ public class ReservationService {
         boolean wasAllocated =
                 reservation.isAllocated();
 
-        // Preserve the correct terminal state when the
-        // reservation has already reached its deadline.
+
         if (reservation.isExpired(now)) {
 
             reservation.expire(now);
 
+            // An expired reservation must retain its expiration
+            // history rather than being recorded as a normal cancel.
+            auditService.recordSystem(
+                    AuditAction.RESERVATION_EXPIRED,
+                    AuditResourceType.RESERVATION,
+                    reservationId,
+                    Map.of(
+                            "userId", user.getId(),
+                            "bookId", book.getId(),
+                            "expiredAt", now
+                    )
+            );
+
         } else {
 
             reservation.cancel(now);
+
+            auditService.record(
+                    AuditAction.RESERVATION_CANCELLED,
+                    AuditResourceType.RESERVATION,
+                    reservationId,
+                    Map.of(
+                            "userId", user.getId(),
+                            "bookId", book.getId(),
+                            "wasAllocated", wasAllocated
+                    )
+            );
         }
+
 
         reservationRepository.flush();
 

@@ -1,6 +1,9 @@
 
 package com.library_management.fine.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.common.time.DatabaseClock;
 
 import com.library_management.loan.entity.Loan;
@@ -16,6 +19,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.util.Map;
+
 @Service
 @RequiredArgsConstructor
 public class OverdueFineService {
@@ -27,6 +33,8 @@ public class OverdueFineService {
     private final FineCalculator fineCalculator;
 
     private final DatabaseClock databaseClock;
+
+    private final AuditService auditService;
 
     /**
      * Recalculates the accumulated fine for one overdue loan.
@@ -86,10 +94,29 @@ public class OverdueFineService {
             return false;
         }
 
+
+        BigDecimal previousAmount =
+                loan.getFineAmount();
+
         loan.updateFine(calculatedAmount);
 
         loanRepository.flush();
 
+        // Record only actual fine changes to avoid duplicate
+        // audit entries when the scheduled job runs again.
+        auditService.recordSystem(
+                AuditAction.FINE_UPDATED,
+                AuditResourceType.FINE,
+                loanId,
+                Map.of(
+                        "userId", reference.get().getUserId(),
+                        "previousAmount", previousAmount,
+                        "newAmount", calculatedAmount,
+                        "reason", "SCHEDULED_RECALCULATION"
+                )
+        );
+
         return true;
+
     }
 }

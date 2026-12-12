@@ -1,6 +1,9 @@
 
 package com.library_management.reservation.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.catalog.entity.Book;
 
 import com.library_management.reservation.entity.Reservation;
@@ -15,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
@@ -24,8 +28,12 @@ public class ReservationAllocationService {
 
     private final Duration allocationTtl;
 
+    private final AuditService auditService;
+
     public ReservationAllocationService(
             ReservationRepository reservationRepository,
+
+            AuditService auditService,
 
             @Value("${app.reservation.allocation-ttl}")
             Duration allocationTtl) {
@@ -40,6 +48,8 @@ public class ReservationAllocationService {
 
         this.reservationRepository =
                 reservationRepository;
+
+        this.auditService = auditService;
 
         this.allocationTtl = allocationTtl;
     }
@@ -65,15 +75,36 @@ public class ReservationAllocationService {
                                 now
                         );
 
-        // Release copies held by expired reservations.
+
+// Release expired allocations and preserve their history.
         for (Reservation reservation : expiredReservations) {
 
             reservation.expire(now);
 
             book.returnCopy();
 
+            auditService.recordSystem(
+                    AuditAction.RESERVATION_EXPIRED,
+                    AuditResourceType.RESERVATION,
+                    reservation.getId(),
+                    Map.of(
+                            "userId",
+                            reservation.getUser().getId(),
+
+                            "bookId",
+                            book.getId(),
+
+                            "expiresAt",
+                            reservation.getExpiresAt(),
+
+                            "processedAt",
+                            now
+                    )
+            );
+
             inventoryChanged = true;
         }
+
 
         // Persist state transitions before querying the queue.
         if (!expiredReservations.isEmpty()) {
@@ -106,6 +137,29 @@ public class ReservationAllocationService {
                     now,
                     allocationTtl
             );
+
+
+            // Record which user received the physical copy
+            // and the deadline for completing the loan.
+            auditService.recordSystem(
+                    AuditAction.RESERVATION_ALLOCATED,
+                    AuditResourceType.RESERVATION,
+                    reservation.getId(),
+                    Map.of(
+                            "userId",
+                            reservation.getUser().getId(),
+
+                            "bookId",
+                            book.getId(),
+
+                            "allocatedAt",
+                            reservation.getAllocatedAt(),
+
+                            "expiresAt",
+                            reservation.getExpiresAt()
+                    )
+            );
+
 
             // Flush the transition so the next iteration
             // cannot select the same waiting reservation.

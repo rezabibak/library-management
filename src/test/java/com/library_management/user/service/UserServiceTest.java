@@ -1,5 +1,6 @@
 package com.library_management.user.service;
 
+import com.library_management.audit.service.AuditService;
 import com.library_management.common.exception.ConflictException;
 import com.library_management.common.exception.ResourceNotFoundException;
 import com.library_management.user.dto.CreateUserRequest;
@@ -30,6 +31,9 @@ class UserServiceTest {
 
     @Mock
     private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private AuditService auditService;
 
     @InjectMocks
     private UserService userService;

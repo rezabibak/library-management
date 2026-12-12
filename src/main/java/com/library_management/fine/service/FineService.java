@@ -1,6 +1,9 @@
 
 package com.library_management.fine.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.catalog.dto.PageResponse;
 
 import com.library_management.common.exception.ResourceNotFoundException;
@@ -23,6 +26,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +38,8 @@ public class FineService {
     private final UserRepository userRepository;
 
     private final DatabaseClock databaseClock;
+
+    private final AuditService auditService;
 
     public PageResponse<FineResponse> getMyUnpaidFines(
             String username,
@@ -116,6 +122,22 @@ public class FineService {
 
         // Persist the payment within the current transaction.
         loanRepository.flush();
+
+
+        // Preserve the original fine amount and payment time.
+        // The actor is the librarian, while userId identifies
+        // the library member whose debt was settled.
+        auditService.record(
+                AuditAction.FINE_PAID,
+                AuditResourceType.FINE,
+                loanId,
+                Map.of(
+                        "userId", reference.getUserId(),
+                        "amount", loan.getFineAmount(),
+                        "paidAt", loan.getFinePaidAt()
+                )
+        );
+
 
         return FineMapper.toResponse(loan);
     }

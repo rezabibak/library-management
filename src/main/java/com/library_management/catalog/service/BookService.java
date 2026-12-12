@@ -1,6 +1,9 @@
 
 package com.library_management.catalog.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.catalog.cache.CatalogCacheKeyFactory;
 import com.library_management.catalog.cache.CatalogCachedReader;
 import com.library_management.catalog.cache.CatalogVersionService;
@@ -29,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +47,7 @@ public class BookService {
     private final ReservationRepository reservationRepository;
     private final ReservationAllocationService reservationAllocationService;
     private final DatabaseClock databaseClock;
+    private final AuditService auditService;
 
     @Transactional
     public BookResponse createBook(
@@ -70,6 +75,17 @@ public class BookService {
         try {
 
             Book savedBook = bookRepository.saveAndFlush(book);
+            // Record administrative changes to the book catalog.
+            auditService.record(
+                    AuditAction.BOOK_CREATED,
+                    AuditResourceType.BOOK,
+                    savedBook.getId(),
+                    Map.of(
+                            "isbn", savedBook.getIsbn(),
+                            "title", savedBook.getTitle(),
+                            "totalCopies", savedBook.getTotalCopies()
+                    )
+            );
             catalogVersionService.increment();
 
             return BookMapper.toResponse(savedBook);
@@ -115,6 +131,10 @@ public class BookService {
             throw new ConflictException("ISBN already exists");
         }
 
+        int previousTotalCopies = book.getTotalCopies();
+
+        String previousTitle = book.getTitle();
+
         // Preserve copies currently held by active loans
         // and allocated reservations.
         book.updateTotalCopies(request.totalCopies());
@@ -136,6 +156,23 @@ public class BookService {
             );
 
             bookRepository.flush();
+
+
+            // Preserve selected before-and-after values to make
+            // administrative inventory changes traceable.
+            auditService.record(
+                    AuditAction.BOOK_UPDATED,
+                    AuditResourceType.BOOK,
+                    id,
+                    Map.of(
+                            "previousTitle", previousTitle,
+                            "newTitle", book.getTitle(),
+                            "previousTotalCopies", previousTotalCopies,
+                            "newTotalCopies", book.getTotalCopies(),
+                            "availableCopies", book.getAvailableCopies()
+                    )
+            );
+
 
             catalogVersionService.increment();
 
@@ -177,6 +214,17 @@ public class BookService {
         book.softDelete(Instant.now());
 
         bookRepository.flush();
+
+        // Soft deletion preserves both the book and its audit history.
+        auditService.record(
+                AuditAction.BOOK_DELETED,
+                AuditResourceType.BOOK,
+                id,
+                Map.of(
+                        "isbn", book.getIsbn(),
+                        "title", book.getTitle()
+                )
+        );
 
         catalogVersionService.increment();
     }

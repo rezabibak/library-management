@@ -1,5 +1,8 @@
 package com.library_management.loan.service;
 
+import com.library_management.audit.entity.AuditAction;
+import com.library_management.audit.entity.AuditResourceType;
+import com.library_management.audit.service.AuditService;
 import com.library_management.catalog.cache.CatalogVersionService;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.repository.BookRepository;
@@ -29,8 +32,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
@@ -56,7 +61,9 @@ public class LoanService {
 
     private final DatabaseClock databaseClock;
 
-    public LoanService(LoanRepository loanRepository, UserRepository userRepository, BookRepository bookRepository, LoanPolicy loanPolicy, CatalogVersionService catalogVersionService, FineCalculator fineCalculator, ReservationRepository reservationRepository, ReservationAllocationService reservationAllocationService, DatabaseClock databaseClock,
+    private final AuditService auditService;
+
+    public LoanService(LoanRepository loanRepository, UserRepository userRepository, BookRepository bookRepository, LoanPolicy loanPolicy, CatalogVersionService catalogVersionService, FineCalculator fineCalculator, ReservationRepository reservationRepository, ReservationAllocationService reservationAllocationService, DatabaseClock databaseClock, AuditService auditService,
 
                        @Value("${app.loan.duration}") Duration loanDuration) {
 
@@ -77,6 +84,8 @@ public class LoanService {
         this.reservationAllocationService = reservationAllocationService;
 
         this.databaseClock = databaseClock;
+
+        this.auditService = auditService;
 
         this.loanDuration = loanDuration;
     }
@@ -128,22 +137,50 @@ public class LoanService {
 
         var allocatedReservation = reservationRepository.findByUserIdAndBookIdAndStatus(user.getId(), bookId, ReservationStatus.ALLOCATED);
 
+
         if (allocatedReservation.isPresent()) {
 
-            // This copy was already removed from available stock
-            // when the reservation was allocated.
-            // Do not decrement inventory a second time.
-            allocatedReservation.get().fulfill(now);
+            var reservation = allocatedReservation.get();
+
+            // Convert the reserved copy into an active loan
+            // without decreasing available inventory again.
+            reservation.fulfill(now);
+
+            auditService.record(
+                    AuditAction.RESERVATION_FULFILLED,
+                    AuditResourceType.RESERVATION,
+                    reservation.getId(),
+                    Map.of(
+                            "userId", user.getId(),
+                            "bookId", bookId
+                    )
+            );
 
         } else {
 
-            // A regular borrower must use a genuinely free copy.
             book.borrowCopy();
         }
+
 
         Loan loan = new Loan(user, book, now, now.plus(loanDuration));
 
         Loan savedLoan = loanRepository.saveAndFlush(loan);
+
+        // Record the borrower separately from the actor because
+        // a librarian may create the loan on behalf of a user.
+        auditService.record(
+                AuditAction.LOAN_CREATED,
+                AuditResourceType.LOAN,
+                savedLoan.getId(),
+                Map.of(
+                        "userId", user.getId(),
+                        "bookId", bookId,
+                        "dueAt", savedLoan.getDueAt(),
+                        "fromReservation",
+                        allocatedReservation.isPresent()
+                )
+        );
+
 
         // Keep the inventory update and cache version change
         // inside the same database transaction.
@@ -176,7 +213,36 @@ public class LoanService {
 
         // Calculate the final fine even if the scheduled
         // overdue job has not processed this loan yet.
-        loan.updateFine(fineCalculator.calculate(loan.getDueAt(), now).max(loan.getFineAmount()));
+
+        BigDecimal previousFine = loan.getFineAmount();
+
+        BigDecimal finalFine = fineCalculator
+                .calculate(
+                        loan.getDueAt(),
+                        now
+                )
+                .max(previousFine);
+
+// Finalize the fine at the time of return.
+        loan.updateFine(finalFine);
+
+        if (finalFine.compareTo(previousFine) > 0) {
+
+            // The fine calculation is an automatic system action,
+            // even when a librarian initiates the return.
+            auditService.recordSystem(
+                    AuditAction.FINE_UPDATED,
+                    AuditResourceType.FINE,
+                    loanId,
+                    Map.of(
+                            "userId", reference.getUserId(),
+                            "previousAmount", previousFine,
+                            "newAmount", finalFine,
+                            "reason", "LOAN_RETURN"
+                    )
+            );
+        }
+
 
         loan.markReturned(now);
 
@@ -189,6 +255,22 @@ public class LoanService {
         reservationAllocationService.rebalance(book, now);
 
         loanRepository.flush();
+
+
+        // Preserve the final return state and the calculated fine
+        // in the same transaction as the inventory changes.
+        auditService.record(
+                AuditAction.LOAN_RETURNED,
+                AuditResourceType.LOAN,
+                loanId,
+                Map.of(
+                        "userId", reference.getUserId(),
+                        "bookId", reference.getBookId(),
+                        "returnedAt", loan.getReturnedAt(),
+                        "fineAmount", loan.getFineAmount()
+                )
+        );
+
 
         // Invalidate cached catalog data only after all inventory
         // and reservation changes have been prepared.

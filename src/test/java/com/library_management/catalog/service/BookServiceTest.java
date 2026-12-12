@@ -1,6 +1,7 @@
 
 package com.library_management.catalog.service;
 
+import com.library_management.audit.service.AuditService;
 import com.library_management.catalog.cache.CatalogCacheKeyFactory;
 import com.library_management.catalog.cache.CatalogCachedReader;
 import com.library_management.catalog.cache.CatalogVersionService;
@@ -66,6 +67,9 @@ class BookServiceTest {
 
     @Mock
     private DatabaseClock databaseClock;
+
+    @Mock
+    private AuditService auditService;
 
     @InjectMocks
     private BookService bookService;
