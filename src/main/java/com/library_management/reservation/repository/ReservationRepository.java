@@ -99,4 +99,34 @@ public interface ReservationRepository
     Optional<ReservationReference> findReferenceById(
             @Param("id") Long id
     );
+
+    // Fetch the related book and user to avoid additional
+    // queries when mapping the reservation to a DTO.
+    @EntityGraph(attributePaths = {"book", "user"})
+    Optional<Reservation> findByIdAndUserUsername(
+            Long id,
+            String username
+    );
+
+    // Count waiting reservations ahead of the current one.
+    // The ID acts as a tie-breaker when timestamps are equal.
+    @Query("""
+            SELECT COUNT(r)
+            FROM Reservation r
+            WHERE r.book.id = :bookId
+              AND r.status = :status
+              AND (
+                    r.createdAt < :createdAt
+                    OR (
+                        r.createdAt = :createdAt
+                        AND r.id < :reservationId
+                    )
+              )
+            """)
+    long countReservationsAhead(
+            @Param("bookId") Long bookId,
+            @Param("status") ReservationStatus status,
+            @Param("createdAt") Instant createdAt,
+            @Param("reservationId") Long reservationId
+    );
 }

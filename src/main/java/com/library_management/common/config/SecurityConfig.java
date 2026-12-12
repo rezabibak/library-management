@@ -84,6 +84,9 @@ public class SecurityConfig {
 
                         .requestMatchers("/api/v1/loans/**")
                         .hasRole("USER")
+
+                        .requestMatchers("/api/v1/reservations/**")
+                        .hasRole("USER")
                         .anyRequest()
                         .authenticated()
                 )
