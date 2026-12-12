@@ -2,6 +2,12 @@ spring:
   application:
     name: library-management
 
+  task:
+    scheduling:
+      pool:
+        size: 2
+      thread-name-prefix: library-job-
+
   mvc:
     problemdetails:
       enabled: true
@@ -79,6 +85,17 @@ app:
 
   reservation:
     allocation-ttl: 24h
+
+  jobs:
+    enabled: ${JOBS_ENABLED:true}
+
+    batch-size: 100
+
+    overdue-fine:
+      cron: "0 5 0 * * *"
+
+    reservation-expiration:
+      fixed-delay: 30s
 
 logging:
   level:

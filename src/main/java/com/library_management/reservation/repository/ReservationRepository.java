@@ -138,4 +138,23 @@ public interface ReservationRepository
             ReservationStatus status,
             Instant now
     );
+
+
+    // Use keyset pagination to scan expired reservations
+    // without repeatedly loading previously processed IDs.
+    @Query("""
+            SELECT r.id
+            FROM Reservation r
+            WHERE r.status = :status
+              AND r.expiresAt <= :now
+              AND r.id > :afterId
+            ORDER BY r.id ASC
+            """)
+    List<Long> findExpiredReservationIdsAfter(
+            @Param("status") ReservationStatus status,
+            @Param("now") Instant now,
+            @Param("afterId") Long afterId,
+            Pageable pageable
+    );
+
 }

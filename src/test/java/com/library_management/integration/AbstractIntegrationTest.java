@@ -152,5 +152,11 @@ public abstract class AbstractIntegrationTest {
                 "app.jwt.refresh-token-ttl",
                 () -> "7d"
         );
+
+
+        registry.add(
+                "app.jobs.enabled",
+                () -> false
+        );
     }
 }
