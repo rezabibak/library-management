@@ -1,7 +1,5 @@
 package com.library_management.common.config;
 
-import com.library_management.user.entity.Role;
-import com.library_management.user.entity.User;
 import com.library_management.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,21 +33,17 @@ public class AdminInitializer implements CommandLineRunner {
 
 
     @Override
-    public void run(String... args) throws Exception {
+    public void run(String... args) {
         if (userRepository.existsByUsername(username)) {
             return;
         }
         if (password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalStateException("Invalid boostrap admin password");
+            throw new IllegalStateException("Invalid bootstrap admin password");
         }
 
-        User admin = new User(
-                username,
-                email,
-                passwordEncoder.encode(password),
-                Role.ADMIN
-        );
-        userRepository.saveAndFlush(admin);
-        log.info("Bootstrap administrator created");
+        // The uniqueness constraint arbitrates concurrent startups without overwriting an existing account.
+        if (userRepository.insertBootstrapAdmin(username, email, passwordEncoder.encode(password)) == 1) {
+            log.info("Bootstrap administrator created");
+        }
     }
 }
