@@ -6,6 +6,7 @@ import com.library_management.user.dto.UpdateStatusRequest;
 import com.library_management.user.dto.UserResponse;
 import com.library_management.user.entity.User;
 import com.library_management.user.service.UserService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -17,6 +18,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+@Tag(
+        name = "Admin - Users",
+        description = "User and role management. Requires ADMIN role."
+)
 @RestController
 @RequestMapping("/api/v1/admin/users")
 @RequiredArgsConstructor

@@ -6,6 +6,7 @@ import com.library_management.catalog.dto.UpdateBookRequest;
 import com.library_management.catalog.dto.BookResponse;
 import com.library_management.catalog.service.BookService;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -15,6 +16,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 
+@Tag(
+        name = "Admin - Books",
+        description = "Book catalog management. Requires ADMIN role."
+)
 @RestController
 @RequestMapping("/api/v1/admin/books")
 @RequiredArgsConstructor

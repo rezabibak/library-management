@@ -91,6 +91,15 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/fines/**")
                         .hasRole("USER")
 
+                        .requestMatchers(
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml"
+                        )
+                        .permitAll()
+
                         .anyRequest()
                         .authenticated()
                 )

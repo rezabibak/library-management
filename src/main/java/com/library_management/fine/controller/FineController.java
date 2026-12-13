@@ -6,6 +6,7 @@ import com.library_management.catalog.dto.PageResponse;
 import com.library_management.fine.dto.FineResponse;
 import com.library_management.fine.service.FineService;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.data.domain.PageRequest;
@@ -17,6 +18,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 
+@Tag(
+        name = "Fines",
+        description = "Personal outstanding fines. Requires USER role."
+)
 @RestController
 @RequestMapping("/api/v1/fines")
 @RequiredArgsConstructor

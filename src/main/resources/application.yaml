@@ -51,6 +51,23 @@ spring:
       time-to-live: 10m
       cache-null-values: false
 
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+    path: /v3/api-docs
+
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+    display-request-duration: true
+    persist-authorization: false
+
+  paths-to-match:
+    - /api/v1/**
+
+
 server:
   port: ${SERVER_PORT:8080}
 
