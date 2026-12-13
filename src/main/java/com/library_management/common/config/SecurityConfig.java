@@ -68,13 +68,6 @@ public class SecurityConfig {
                         .permitAll()
 
                         .requestMatchers(
-                                "/api/v1/auth/login",
-                                "/api/v1/auth/refresh",
-                                "/actuator/health"
-                        )
-                        .permitAll()
-
-                        .requestMatchers(
                                 "/api/v1/admin/**"
                         )
                         .hasRole("ADMIN")
