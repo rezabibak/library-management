@@ -129,16 +129,36 @@ class BookCacheIntegrationTest
         BookResponse first =
                 bookService.getBookById(bookId);
 
-        long version =
-                catalogVersionService.currentVersion();
+        var version =
+                catalogVersionService.currentCacheVersion();
 
+        String key = logicalCacheKey(version, bookId);
+
+        var cache = cacheManager.getCache("catalog:details");
+
+        assertNotNull(cache);
+
+        // Verify that the expected physical Redis key exists.
+        assertTrue(
+                Boolean.TRUE.equals(
+                        redisTemplate.hasKey(
+                                redisCacheKey(version, bookId)
+                        )
+                ),
+                "Redis keys: "
+                        + redisTemplate.keys(
+                        "catalog:details::*"
+                )
+        );
+
+        // Spring Cache adds the cache name prefix automatically.
         BookResponse cached =
-                getCache("catalog:details").get(
-                        "v" + version + ":" + bookId,
-                        BookResponse.class
-                );
+                cache.get(key, BookResponse.class);
 
-        assertNotNull(cached);
+        assertNotNull(
+                cached,
+                "Missing cached response for key: " + key
+        );
 
         assertEquals(first, cached);
 
@@ -216,36 +236,75 @@ class BookCacheIntegrationTest
     @Test
     void shouldUseNewVersionAfterBookUpdate() {
 
-        long oldVersion =
-                catalogVersionService.currentVersion();
-
-        BookResponse before =
+        // Populate the cache using the current catalog version.
+        BookResponse original =
                 bookService.getBookById(bookId);
 
-        assertEquals(5, before.availableCopies());
+        var oldVersion =
+                catalogVersionService.currentCacheVersion();
 
-        updateCopies(10);
+        String oldKey =
+                redisCacheKey(oldVersion, bookId);
 
-        long newVersion =
-                catalogVersionService.currentVersion();
-
-        assertEquals(
-                oldVersion + 1,
-                newVersion
+        assertTrue(
+                Boolean.TRUE.equals(
+                        redisTemplate.hasKey(oldKey)
+                ),
+                "Missing old cache key: " + oldKey
         );
 
-        BookResponse after =
+        // Update inventory and advance the catalog version.
+        bookService.updateBook(
+                bookId,
+                new UpdateBookRequest(
+                        original.title(),
+                        original.author(),
+                        original.category(),
+                        original.isbn(),
+                        10
+                )
+        );
+
+        var newVersion =
+                catalogVersionService.currentCacheVersion();
+
+        assertEquals(
+                oldVersion.epoch(),
+                newVersion.epoch()
+        );
+
+        assertEquals(
+                oldVersion.version() + 1,
+                newVersion.version()
+        );
+
+        String newKey =
+                redisCacheKey(newVersion, bookId);
+
+        assertNotEquals(oldKey, newKey);
+
+        // Load the updated data into the new cache namespace.
+        BookResponse updated =
                 bookService.getBookById(bookId);
 
-        assertEquals(10, after.availableCopies());
+        assertEquals(10, updated.totalCopies());
 
-        String newKey = "catalog:details::v"
-                + newVersion + ":" + bookId;
+        assertEquals(10, updated.availableCopies());
 
         assertTrue(
                 Boolean.TRUE.equals(
                         redisTemplate.hasKey(newKey)
+                ),
+                "Missing new cache key: " + newKey
+                        + ", existing keys: "
+                        + redisTemplate.keys(
+                        "catalog:details::*"
                 )
+        );
+
+        assertEquals(
+                updated,
+                bookService.getBookById(bookId)
         );
     }
 
@@ -389,5 +448,27 @@ class BookCacheIntegrationTest
         return Objects.requireNonNull(
                 cacheManager.getCache(name)
         );
+    }
+
+    /**
+     * Builds the logical Spring Cache key for a specific
+     * catalog generation and version.
+     */
+    private String logicalCacheKey(
+            CatalogVersionService.CatalogCacheVersion version,
+            Long bookId) {
+
+        return version.keyPrefix() + ":" + bookId;
+    }
+
+    /**
+     * Builds the physical Redis key, including the cache prefix.
+     */
+    private String redisCacheKey(
+            CatalogVersionService.CatalogCacheVersion version,
+            Long bookId) {
+
+        return "catalog:details::"
+                + logicalCacheKey(version, bookId);
     }
 }
