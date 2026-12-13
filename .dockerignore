@@ -1,0 +1,34 @@
+# Version control metadata
+.git
+.gitignore
+
+# IDE files
+.idea
+.vscode
+*.iml
+
+# Local build artifacts
+target
+*.log
+.library-qa-*
+
+# Local environment configuration
+.env
+.env.*
+**/.env
+**/.env.*
+
+# JWT keys and other secrets
+keys
+**/keys
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+
+# Operating system files
+.DS_Store
+
+# Project documentation
+README.md
+docs

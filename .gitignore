@@ -8,6 +8,11 @@ keys
 .env
 .env.*
 !.env.example
+.library-qa-*/
+*.key
+*.p12
+*.jks
+*.log
 
 ### STS ###
 .apt_generated
