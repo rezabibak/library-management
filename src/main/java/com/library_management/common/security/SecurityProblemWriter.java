@@ -1,6 +1,7 @@
 package com.library_management.common.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.library_management.common.exception.ProblemDetailFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +33,13 @@ public class SecurityProblemWriter {
         problem.setInstance(
                 URI.create(request.getRequestURI())
         );
-        response.setStatus(status.value());
+        // Security filter errors must use the same tracing
+        // information as errors handled by Spring MVC.
+        ProblemDetailFactory.enrich(
+                problem,
+                request.getRequestURI()
+        );
+        response.setStatus(problem.getStatus());
         response.setContentType(
                 MediaType.APPLICATION_PROBLEM_JSON_VALUE
         );
