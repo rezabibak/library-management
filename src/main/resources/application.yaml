@@ -77,15 +77,58 @@ server:
     include-stacktrace: never
     include-exception: false
 
+
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
+
+    jmx:
+      exposure:
+        exclude: "*"
 
   endpoint:
     health:
-      show-details: never
+      show-details: when-authorized
+      show-components: when-authorized
+      roles: ADMIN
+
+      probes:
+        enabled: true
+
+      group:
+        liveness:
+          include: livenessState
+
+        readiness:
+          include: readinessState,db,redis
+
+  health:
+    db:
+      enabled: true
+
+    redis:
+      enabled: true
+
+  info:
+    env:
+      enabled: true
+
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+info:
+  app:
+    name: Library Management
+    version: 1.0.0
+    description: Library circulation and inventory management API
+
 
 app:
   jwt:

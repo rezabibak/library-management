@@ -100,6 +100,20 @@ public class SecurityConfig {
                         )
                         .permitAll()
 
+
+                        .requestMatchers(
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/refresh",
+                                "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness"
+                        )
+                        .permitAll()
+
+                        .requestMatchers("/actuator/**")
+                        .hasRole("ADMIN")
+
+
                         .anyRequest()
                         .authenticated()
                 )
