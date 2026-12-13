@@ -1,35 +1,188 @@
+
 services:
+
+  # ==========================================
+  # PostgreSQL database
+  # ==========================================
   postgres:
     image: postgres:16-alpine
+
     container_name: library-postgres
+
+    restart: unless-stopped
+
     environment:
       POSTGRES_DB: library_db
-      POSTGRES_USER: library_user
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-***REMOVED***}
+      POSTGRES_USER: ${DB_USERNAME:-library_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+    # Keep local development access available without
+    # exposing PostgreSQL to external network interfaces.
     ports:
       - "127.0.0.1:5432:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U library_user -d library_db" ]
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
 
+    networks:
+      - library-network
+
+
+  # ==========================================
+  # Redis cache and token revocation storage
+  # ==========================================
   redis:
     image: redis:7-alpine
+
     container_name: library-redis
-    command: redis-server --appendonly yes
+
+    restart: unless-stopped
+
+    # Enable persistence for Redis data.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+
     ports:
       - "127.0.0.1:6379:6379"
+
     volumes:
       - redis_data:/data
+
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
-      timeout: 5s
+      timeout: 3s
       retries: 10
 
+    networks:
+      - library-network
+
+
+  # ==========================================
+  # Spring Boot application
+  # ==========================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: library-management:local
+
+    container_name: library-app
+
+    restart: unless-stopped
+
+    # Match the local key owner's identity while
+    # keeping the application process non-root.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8080}:8080"
+
+    environment:
+
+      # Use Docker service names instead of localhost.
+      DB_URL: jdbc:postgresql://postgres:5432/library_db
+
+      DB_USERNAME: ${DB_USERNAME:-library_user}
+
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+
+      REDIS_HOST: redis
+
+      REDIS_PORT: 6379
+
+      # The application always listens on port 8080
+      # inside the container.
+      SERVER_PORT: 8080
+
+      # Load JWT keys from a read-only mounted directory.
+      JWT_PUBLIC_KEY: file:/run/library-keys/public.pem
+
+      JWT_PRIVATE_KEY: file:/run/library-keys/private.pem
+
+      # Optional first-run administrator creation.
+      ADMIN_BOOTSTRAP_ENABLED: ${ADMIN_BOOTSTRAP_ENABLED:-false}
+
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@library.local}
+
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+
+      JOBS_ENABLED: ${JOBS_ENABLED:-true}
+
+      TZ: UTC
+
+    volumes:
+      - type: bind
+        source: ./keys
+        target: /run/library-keys
+        read_only: true
+        bind:
+          create_host_path: false
+
+    # Start the application only after both external
+    # dependencies have passed their health checks.
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --show-error
+        - http://localhost:8080/actuator/health/readiness
+
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+    # Prevent privilege escalation inside the container.
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    stop_grace_period: 45s
+
+    networks:
+      - library-network
+
+
+# ==========================================
+# Persistent storage
+# ==========================================
 volumes:
   postgres_data:
+
   redis_data:
+
+
+# ==========================================
+# Shared application network
+# ==========================================
+networks:
+  library-network:
+    driver: bridge
