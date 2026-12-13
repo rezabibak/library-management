@@ -38,6 +38,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.http.*;
 
 import java.util.Objects;
+import java.util.stream.Stream;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -399,6 +400,50 @@ class IdempotencyIntegrationTest
         assertEquals(1L, idempotencyCount());
 
         assertEquals(4, availableCopies());
+    }
+
+    @Test
+    void shouldReevaluateRejectedKeyAfterCirculationStateChanges() {
+        borrow("borrower", "original-loan", bookId);
+        assertThrows(ConflictException.class, () -> borrow("borrower", "retryable-key", bookId));
+        assertEquals(1, idempotencyCount());
+
+        loanService.returnLoan(loanRepository.findAll().getFirst().getId());
+        var first = borrow("borrower", "retryable-key", bookId);
+        var replay = borrow("borrower", "retryable-key", bookId);
+
+        assertEquals(201, first.status());
+        assertFalse(first.replayed());
+        assertEquals(first.body(), replay.body());
+        assertTrue(replay.replayed());
+        assertEquals(2, idempotencyCount());
+        assertEquals(2, loanRepository.count());
+        assertEquals(4, availableCopies());
+    }
+
+    @Test
+    void shouldAcceptOnlyOnePayloadWhenDifferentPayloadsRaceForSameKey() throws Exception {
+        long otherId = bookService.createBook(
+                new CreateBookRequest("Other book", "Other author", "Programming", "9780134685991", 1)).id();
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<Integer> first = executor.submit(() -> raceBorrow(start, bookId));
+            Future<Integer> second = executor.submit(() -> raceBorrow(start, otherId));
+            assertEquals(Stream.of(201, 409).toList(),
+                    Stream.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)).sorted().toList());
+        }
+        assertEquals(1, idempotencyCount());
+        assertEquals(1, loanRepository.count());
+    }
+
+    private int raceBorrow(CyclicBarrier start, long id) throws Exception {
+        start.await(10, TimeUnit.SECONDS);
+        try {
+            return borrow("borrower", "competing-payload", id).status();
+        } catch (ConflictException exception) {
+            assertTrue(exception.getMessage().contains("different request"));
+            return 409;
+        }
     }
 
     // Test 08
