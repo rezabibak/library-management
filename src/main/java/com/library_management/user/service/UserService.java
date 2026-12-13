@@ -14,13 +14,16 @@ import com.library_management.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +32,18 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+
+    // Restrict sorting to supported and safe user properties.
+    private static final Set<String> ALLOWED_SORT_FIELDS =
+            Set.of(
+                    "id",
+                    "username",
+                    "email",
+                    "role",
+                    "enabled",
+                    "createdAt",
+                    "updatedAt"
+            );
 
     @Transactional
     public UserResponse createUser(CreateUserRequest request) {
@@ -79,7 +94,9 @@ public class UserService {
 
     public Page<UserResponse> getAllUsers(Pageable pageable) {
 
-        return userRepository.findAll(pageable)
+        Pageable safePageable = sanitizePageable(pageable);
+
+        return userRepository.findAll(safePageable)
                 .map(UserMapper::toResponse);
     }
 
@@ -162,5 +179,33 @@ public class UserService {
                                 "User not found with id: " + id
                         )
                 );
+    }
+
+    private Pageable sanitizePageable(Pageable pageable) {
+
+        Sort sort = pageable.getSort();
+
+        // Reject invalid properties before accessing the database.
+        for (Sort.Order order : sort) {
+
+            if (!ALLOWED_SORT_FIELDS.contains(order.getProperty())) {
+
+                throw new IllegalArgumentException(
+                        "Unsupported user sort field"
+                );
+            }
+        }
+
+        // Ensure stable ordering across paginated requests.
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(Sort.by("id").ascending());
+        }
+
+        // Prevent clients from requesting excessively large pages.
+        return PageRequest.of(
+                pageable.getPageNumber(),
+                Math.min(pageable.getPageSize(), 100),
+                sort
+        );
     }
 }
