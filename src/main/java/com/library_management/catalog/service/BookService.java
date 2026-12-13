@@ -4,6 +4,7 @@ package com.library_management.catalog.service;
 import com.library_management.audit.entity.AuditAction;
 import com.library_management.audit.entity.AuditResourceType;
 import com.library_management.audit.service.AuditService;
+import com.library_management.catalog.cache.CacheTransactionGuard;
 import com.library_management.catalog.cache.CatalogCacheKeyFactory;
 import com.library_management.catalog.cache.CatalogCachedReader;
 import com.library_management.catalog.cache.CatalogVersionService;
@@ -11,6 +12,7 @@ import com.library_management.catalog.dto.*;
 import com.library_management.catalog.entity.Book;
 import com.library_management.catalog.mapper.BookMapper;
 import com.library_management.catalog.repository.BookRepository;
+import com.library_management.catalog.specification.BookSpecification;
 import com.library_management.catalog.validation.IsbnUtils;
 
 import com.library_management.common.exception.ConflictException;
@@ -97,28 +99,80 @@ public class BookService {
         }
     }
 
+
     @Transactional(
             readOnly = true,
             isolation = Isolation.REPEATABLE_READ
     )
     public BookResponse getBookById(Long id) {
 
-        long version = catalogVersionService.currentVersion();
-        String cacheKey = cacheKeyFactory.details(version, id);
+        // Avoid publishing uncommitted data to Redis
+        // when this method joins a write transaction.
+        if (!CacheTransactionGuard.canUseCache()) {
 
-        return cachedReader.getBook(cacheKey, id);
+            return bookRepository
+                    .findByIdAndDeletedFalse(id)
+                    .map(BookMapper::toResponse)
+                    .orElseThrow(() ->
+                            new ResourceNotFoundException(
+                                    "Book not found with id: " + id
+                            )
+                    );
+        }
+
+        long version =
+                catalogVersionService.currentVersion();
+
+        String cacheKey =
+                cacheKeyFactory.details(
+                        version,
+                        id
+                );
+
+        return cachedReader.getBook(
+                cacheKey,
+                id
+        );
     }
+
 
     @Transactional(
             readOnly = true,
             isolation = Isolation.REPEATABLE_READ
     )
-    public PageResponse<BookResponse> searchBooks(BookSearchRequest request, Pageable pageable) {
+    public PageResponse<BookResponse> searchBooks(
+            BookSearchRequest request,
+            Pageable pageable) {
 
-        long version = catalogVersionService.currentVersion();
-        String cacheKey = cacheKeyFactory.search(version, request, pageable);
+        // Bypass Redis when the current transaction
+        // cannot provide a safe catalog snapshot.
+        if (!CacheTransactionGuard.canUseCache()) {
 
-        return cachedReader.search(cacheKey, request, pageable);
+            var result = bookRepository
+                    .findAll(
+                            BookSpecification.search(request),
+                            pageable
+                    )
+                    .map(BookMapper::toResponse);
+
+            return PageResponse.from(result);
+        }
+
+        long version =
+                catalogVersionService.currentVersion();
+
+        String cacheKey =
+                cacheKeyFactory.search(
+                        version,
+                        request,
+                        pageable
+                );
+
+        return cachedReader.search(
+                cacheKey,
+                request,
+                pageable
+        );
     }
 
 
