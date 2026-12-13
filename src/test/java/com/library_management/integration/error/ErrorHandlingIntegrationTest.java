@@ -1,0 +1,343 @@
+
+package com.library_management.integration.error;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.library_management.auth.dto.LoginRequest;
+import com.library_management.auth.dto.TokenResponse;
+
+import com.library_management.integration.AbstractIntegrationTest;
+
+import com.library_management.user.entity.Role;
+import com.library_management.user.entity.User;
+import com.library_management.user.repository.UserRepository;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+
+import org.springframework.http.*;
+
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.Objects;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ErrorHandlingIntegrationTest
+        extends AbstractIntegrationTest {
+
+    private static final String PASSWORD =
+            "TestPassword123!";
+
+    private static final String TRACE_ID =
+            "error-integration-trace";
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    private String accessToken;
+
+    @BeforeEach
+    void setUp() {
+
+        resetBusinessData();
+
+        userRepository.saveAndFlush(
+                new User(
+                        "borrower",
+                        "borrower@example.com",
+                        passwordEncoder.encode(PASSWORD),
+                        Role.USER
+                )
+        );
+
+        var response = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new LoginRequest(
+                        "borrower",
+                        PASSWORD
+                ),
+                TokenResponse.class
+        );
+
+        assertEquals(
+                HttpStatus.OK,
+                response.getStatusCode()
+        );
+
+        accessToken = Objects.requireNonNull(
+                response.getBody()
+        ).accessToken();
+    }
+
+    @Test
+    void shouldReturnValidationErrors()
+            throws Exception {
+
+        var response = request(
+                HttpMethod.POST,
+                "/api/v1/loans",
+                """
+                        {"bookId": -1}
+                        """,
+                accessToken,
+                true
+        );
+
+        JsonNode problem =
+                assertProblem(response, 400);
+
+        assertTrue(
+                problem.path("errors")
+                        .has("bookId")
+        );
+
+        assertEquals(
+                "Validation failed",
+                problem.path("title").asText()
+        );
+    }
+
+    @Test
+    void shouldHandleMalformedJson()
+            throws Exception {
+
+        // Deliberately send incomplete JSON.
+        var response = request(
+                HttpMethod.POST,
+                "/api/v1/loans",
+                "{\"bookId\":",
+                accessToken,
+                true
+        );
+
+        JsonNode problem =
+                assertProblem(response, 400);
+
+        assertEquals(
+                "Malformed or unreadable request body",
+                problem.path("detail").asText()
+        );
+
+        // Internal JSON parsing details must not leak.
+        assertFalse(problem.has("stackTrace"));
+
+        assertFalse(
+                response.getBody()
+                        .contains("JsonParseException")
+        );
+    }
+
+    @Test
+    void shouldHandleMissingIdempotencyHeader()
+            throws Exception {
+
+        var response = request(
+                HttpMethod.POST,
+                "/api/v1/loans",
+                """
+                        {"bookId": 1}
+                        """,
+                accessToken,
+                false
+        );
+
+        assertProblem(response, 400);
+
+        assertTrue(
+                response.getBody()
+                        .contains("Idempotency-Key")
+        );
+    }
+
+    @Test
+    void shouldHandleMissingResource()
+            throws Exception {
+
+        var response = request(
+                HttpMethod.GET,
+                "/api/v1/books/" + Long.MAX_VALUE,
+                null,
+                accessToken,
+                false
+        );
+
+        assertProblem(response, 404);
+    }
+
+    @Test
+    void shouldHandleUnsupportedHttpMethod()
+            throws Exception {
+
+        var response = request(
+                HttpMethod.PUT,
+                "/api/v1/loans",
+                null,
+                accessToken,
+                false
+        );
+
+        assertProblem(response, 405);
+
+        // Preserve the Allow header generated by Spring MVC.
+        assertTrue(
+                response.getHeaders()
+                        .getAllow()
+                        .contains(HttpMethod.POST)
+        );
+    }
+
+    @Test
+    void shouldReturnCorrelatedUnauthorizedProblem()
+            throws Exception {
+
+        var response = request(
+                HttpMethod.GET,
+                "/api/v1/books",
+                null,
+                null,
+                false
+        );
+
+        assertProblem(response, 401);
+
+        assertNotNull(
+                response.getHeaders()
+                        .getFirst(
+                                HttpHeaders.WWW_AUTHENTICATE
+                        )
+        );
+    }
+
+    @Test
+    void shouldReturnCorrelatedForbiddenProblem()
+            throws Exception {
+
+        var response = request(
+                HttpMethod.GET,
+                "/api/v1/admin/users",
+                null,
+                accessToken,
+                false
+        );
+
+        assertProblem(response, 403);
+    }
+
+    // ==========================================
+    // Test helpers
+    // ==========================================
+
+    private ResponseEntity<String> request(
+            HttpMethod method,
+            String path,
+            String body,
+            String token,
+            boolean includeIdempotencyKey) {
+
+        HttpHeaders headers = new HttpHeaders();
+
+        headers.set(
+                "X-Correlation-ID",
+                TRACE_ID
+        );
+
+        if (token != null) {
+
+            headers.setBearerAuth(token);
+        }
+
+        if (body != null) {
+
+            headers.setContentType(
+                    MediaType.APPLICATION_JSON
+            );
+        }
+
+        if (includeIdempotencyKey) {
+
+            headers.set(
+                    "Idempotency-Key",
+                    UUID.randomUUID().toString()
+            );
+        }
+
+        return restTemplate.exchange(
+                path,
+                method,
+                new HttpEntity<>(body, headers),
+                String.class
+        );
+    }
+
+    private JsonNode assertProblem(
+            ResponseEntity<String> response,
+            int expectedStatus)
+            throws Exception {
+
+        assertEquals(
+                expectedStatus,
+                response.getStatusCode().value(),
+                response.getBody()
+        );
+
+        MediaType contentType =
+                response.getHeaders()
+                        .getContentType();
+
+        assertNotNull(contentType);
+
+        assertTrue(
+                MediaType.APPLICATION_PROBLEM_JSON
+                        .isCompatibleWith(contentType)
+        );
+
+        JsonNode problem = objectMapper.readTree(
+                Objects.requireNonNull(
+                        response.getBody()
+                )
+        );
+
+        // The HTTP status, error body and response header
+        // must all describe the same failed request.
+        assertEquals(
+                expectedStatus,
+                problem.path("status").asInt()
+        );
+
+        assertEquals(
+                TRACE_ID,
+                problem.path("correlationId").asText()
+        );
+
+        assertEquals(
+                TRACE_ID,
+                response.getHeaders()
+                        .getFirst("X-Correlation-ID")
+        );
+
+        assertTrue(problem.hasNonNull("title"));
+
+        assertTrue(problem.hasNonNull("instance"));
+
+        assertFalse(problem.has("trace"));
+
+        assertFalse(problem.has("exception"));
+
+        return problem;
+    }
+}
