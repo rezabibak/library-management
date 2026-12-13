@@ -8,6 +8,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
+
 @Service
 @RequiredArgsConstructor
 public class CatalogVersionService {
@@ -53,4 +55,51 @@ public class CatalogVersionService {
             );
         }
     }
+
+
+    /**
+     * Identifies a specific version of a catalog generation.
+     */
+    public record CatalogCacheVersion(
+            UUID epoch,
+            long version
+    ) {
+
+        public String keyPrefix() {
+
+            return epoch + ":v" + version;
+        }
+    }
+
+    public CatalogCacheVersion currentCacheVersion() {
+
+        // Read the epoch and numeric version together
+        // from the same PostgreSQL snapshot.
+        CatalogCacheVersion result =
+                jdbcTemplate.queryForObject(
+                        """
+                        SELECT cache_epoch, version
+                        FROM catalog_version
+                        WHERE id = 1
+                        """,
+                        (rs, rowNum) ->
+                                new CatalogCacheVersion(
+                                        rs.getObject(
+                                                "cache_epoch",
+                                                UUID.class
+                                        ),
+                                        rs.getLong("version")
+                                )
+                );
+
+        if (result == null) {
+
+            throw new IllegalStateException(
+                    "Catalog version is missing"
+            );
+        }
+
+        return result;
+    }
+
 }

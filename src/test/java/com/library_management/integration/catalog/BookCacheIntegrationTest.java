@@ -97,8 +97,14 @@ class BookCacheIntegrationTest
         BookResponse response =
                 bookService.getBookById(bookId);
 
-        String key = "catalog:details::v"
-                + version + ":" + bookId;
+        var cacheVersion =
+                catalogVersionService.currentCacheVersion();
+
+        String key =
+                "catalog:details::"
+                        + cacheVersion.keyPrefix()
+                        + ":"
+                        + bookId;
 
         assertTrue(
                 Boolean.TRUE.equals(

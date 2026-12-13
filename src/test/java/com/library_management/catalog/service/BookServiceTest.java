@@ -29,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.List;
@@ -162,36 +163,69 @@ class BookServiceTest {
     @Test
     void shouldReturnBookById() {
 
-        when(catalogVersionService.currentVersion()).thenReturn(1L);
+        Book book = createBook();
 
-        when(cacheKeyFactory.details(1L, 1L)).thenReturn("v1:1");
+        ReflectionTestUtils.setField(
+                book,
+                "id",
+                1L
+        );
 
-        when(cachedReader.getBook("v1:1", 1L))
-                .thenReturn(BookMapper.toResponse(createBook()));
+        // Unit tests run without a real transaction,
+        // so the service bypasses the shared Redis cache.
+        when(bookRepository.findByIdAndDeletedFalse(1L))
+                .thenReturn(Optional.of(book));
 
         BookResponse response =
                 bookService.getBookById(1L);
 
+        assertNotNull(response);
+
+        assertEquals(1L, response.id());
+
         assertEquals(
-                "Effective Java",
+                book.getTitle(),
                 response.title()
+        );
+
+        assertEquals(
+                book.getAvailableCopies(),
+                response.availableCopies()
+        );
+
+        verify(bookRepository)
+                .findByIdAndDeletedFalse(1L);
+
+        // Verify that Redis is not used outside
+        // a supported read-only transaction.
+        verifyNoInteractions(
+                catalogVersionService,
+                cacheKeyFactory,
+                cachedReader
         );
     }
 
     @Test
     void shouldRejectMissingOrDeletedBook() {
-        when(catalogVersionService.currentVersion()).thenReturn(1L);
 
-        when(cacheKeyFactory.details(1L, 99L)).thenReturn("v1:99");
-
-        when(cachedReader.getBook("v1:99", 99L))
-                .thenThrow(new ResourceNotFoundException("Book not found"));
+        // Missing and soft-deleted books must not
+        // be returned by the direct repository query.
+        when(bookRepository.findByIdAndDeletedFalse(1L))
+                .thenReturn(Optional.empty());
 
         assertThrows(
                 ResourceNotFoundException.class,
-                () -> bookService.getBookById(99L)
+                () -> bookService.getBookById(1L)
         );
-        verify(catalogVersionService, never()).increment();
+
+        verify(bookRepository)
+                .findByIdAndDeletedFalse(1L);
+
+        verifyNoInteractions(
+                catalogVersionService,
+                cacheKeyFactory,
+                cachedReader
+        );
     }
 
     @Test

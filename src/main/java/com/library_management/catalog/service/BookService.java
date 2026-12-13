@@ -120,12 +120,15 @@ public class BookService {
                     );
         }
 
-        long version =
-                catalogVersionService.currentVersion();
+        var version = catalogVersionService.currentCacheVersion();
 
+        // The epoch prevents cache collisions when a database
+        // is recreated while Redis retains its previous data.
         String cacheKey =
-                cacheKeyFactory.details(
-                        version,
+                version.epoch()
+                        + ":"
+                        + cacheKeyFactory.details(
+                        version.version(),
                         id
                 );
 
@@ -158,15 +161,15 @@ public class BookService {
             return PageResponse.from(result);
         }
 
-        long version =
-                catalogVersionService.currentVersion();
+        var version = catalogVersionService.currentCacheVersion();
 
-        String cacheKey =
-                cacheKeyFactory.search(
-                        version,
-                        request,
-                        pageable
-                );
+        String cacheKey = version.epoch()
+                + ":"
+                + cacheKeyFactory.search(
+                version.version(),
+                request,
+                pageable
+        );
 
         return cachedReader.search(
                 cacheKey,
