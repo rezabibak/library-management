@@ -1,5 +1,6 @@
 package com.library_management.user.service;
 
+import com.library_management.common.web.PageRequests;
 import com.library_management.audit.entity.AuditAction;
 import com.library_management.audit.entity.AuditResourceType;
 import com.library_management.audit.service.AuditService;
@@ -14,7 +15,6 @@ import com.library_management.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -202,7 +202,7 @@ public class UserService {
         }
 
         // Prevent clients from requesting excessively large pages.
-        return PageRequest.of(
+        return PageRequests.checked(
                 pageable.getPageNumber(),
                 Math.min(pageable.getPageSize(), 100),
                 sort
