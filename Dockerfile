@@ -6,18 +6,13 @@ FROM maven:3.9-eclipse-temurin-21-jammy AS build
 
 WORKDIR /workspace
 
-# Copy the Maven configuration first so dependency
-# downloads can be reused between Docker builds.
 COPY pom.xml .
-
-RUN mvn -B dependency:go-offline
-
-# Copy application sources after resolving dependencies.
 COPY src ./src
 
 # Integration tests require Docker infrastructure and
 # are executed separately before building this image.
-RUN mvn -B clean package -DskipTests
+RUN --mount=type=cache,id=library-maven,target=/root/.m2/repository,sharing=locked \
+    mvn -B -ntp clean package -DskipTests
 
 
 # ==========================================

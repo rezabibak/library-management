@@ -10,9 +10,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 
 import org.springframework.security.converter.RsaKeyConverters;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.*;
 
-import java.io.IOException;
 import java.io.InputStream;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
@@ -55,9 +57,16 @@ public class JwtConfig {
                         .withPublicKey(publicKey)
                         .build();
 
-        decoder.setJwtValidator(
-                JwtValidators.createDefaultWithIssuer(issuer)
-        );
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer),
+                token -> token.getExpiresAt() != null
+                        && token.getIssuedAt() != null
+                        && token.getSubject() != null && !token.getSubject().isBlank()
+                        && token.getId() != null && !token.getId().isBlank()
+                        ? OAuth2TokenValidatorResult.success()
+                        : OAuth2TokenValidatorResult.failure(
+                                new OAuth2Error("invalid_token", "Required access token claims are missing", null))
+        ));
 
         return decoder;
     }

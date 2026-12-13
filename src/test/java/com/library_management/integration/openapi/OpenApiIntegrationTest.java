@@ -13,6 +13,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,7 +31,35 @@ class OpenApiIntegrationTest
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    private RequestMappingHandlerMapping mappings;
+
     private JsonNode documentation;
+
+    @Test
+    void shouldDocumentEveryMappedBusinessOperation() {
+        Set<String> mapped = new HashSet<>();
+        mappings.getHandlerMethods().keySet().forEach(mapping -> {
+            for (String path : mapping.getPatternValues()) {
+                if (path.startsWith("/api/v1/")) {
+                    mapping.getMethodsCondition().getMethods().forEach(
+                            method -> mapped.add(method.name() + " " + path));
+                }
+            }
+        });
+
+        Set<String> documented = new HashSet<>();
+        documentation.path("paths").fields().forEachRemaining(path ->
+                path.getValue().fieldNames().forEachRemaining(method -> {
+                    if (Set.of("get", "post", "put", "patch", "delete").contains(method)) {
+                        documented.add(method.toUpperCase(Locale.ROOT) + " " + path.getKey());
+                    }
+                }));
+
+        assertEquals(24, mapped.size());
+        assertEquals(mapped, documented);
+    }
 
     @BeforeEach
     void loadDocumentation() throws Exception {

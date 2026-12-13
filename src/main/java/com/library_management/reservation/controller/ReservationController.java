@@ -1,6 +1,7 @@
 
 package com.library_management.reservation.controller;
 
+import com.library_management.common.web.PageRequests;
 import com.library_management.catalog.dto.PageResponse;
 
 import com.library_management.common.openapi.ApiProblem;
@@ -17,7 +18,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 import org.springframework.http.ResponseEntity;
@@ -132,13 +132,9 @@ public class ReservationController {
             @RequestParam(defaultValue = "20")
             int size) {
 
-        if (page < 0 || size < 1 || size > 100) {
-            throw new IllegalArgumentException("Invalid pagination parameters");
-        }
-
         // Add the ID as a secondary sort field
         // to ensure deterministic pagination.
-        var pageable = PageRequest.of(page, size, Sort.by(
+        var pageable = PageRequests.checked(page, size, Sort.by(
                         Sort.Order.desc("createdAt"),
                         Sort.Order.desc("id")
                 )

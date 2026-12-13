@@ -5,6 +5,7 @@ import com.library_management.auth.entity.RefreshToken;
 import com.library_management.auth.event.AccessTokenRevokedEvent;
 import com.library_management.auth.repository.RefreshTokenRepository;
 import com.library_management.user.entity.User;
+import com.library_management.user.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -24,6 +25,7 @@ import java.util.HexFormat;
 @Service
 public class RefreshTokenService {
     private final RefreshTokenRepository refreshTokenRepository;
+    private final UserRepository userRepository;
     private final JwtService jwtService;
     private final Duration refreshTokenTtl;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -31,17 +33,21 @@ public class RefreshTokenService {
 
     public RefreshTokenService(
             RefreshTokenRepository refreshTokenRepository,
+            UserRepository userRepository,
             JwtService jwtService,
             @Value("${app.jwt.refresh_token_ttl}") Duration refreshTokenTtl,
             ApplicationEventPublisher eventPublisher) {
         this.refreshTokenRepository = refreshTokenRepository;
+        this.userRepository = userRepository;
         this.jwtService = jwtService;
         this.refreshTokenTtl = refreshTokenTtl;
         this.eventPublisher = eventPublisher;
     }
 
     @Transactional
-    public TokenResponse issueTokenPair(User user) {
+    public TokenResponse issueTokenPair(String username) {
+        // The account row serializes token issuance with administrative account changes.
+        User user = userRepository.findByUsernameForUpdate(username).orElseThrow(this::invalidToken);
         if (!user.isEnabled()) {
             throw invalidToken();
         }
@@ -57,15 +63,11 @@ public class RefreshTokenService {
                         .findByTokenHashForUpdate(tokenHash)
                         .orElseThrow(this::invalidToken);
 
+        User user = userRepository.findByIdForUpdate(currentToken.getUser().getId())
+                .orElseThrow(this::invalidToken);
         Instant now = Instant.now();
 
-        if (!currentToken.isValid(now)) {
-            throw invalidToken();
-        }
-
-        User user = currentToken.getUser();
-
-        if (!user.isEnabled()) {
+        if (!user.isEnabled() || !currentToken.isValid(now)) {
             throw invalidToken();
         }
 

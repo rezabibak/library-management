@@ -1,6 +1,7 @@
 
 package com.library_management.fine.controller;
 
+import com.library_management.common.web.PageRequests;
 import com.library_management.catalog.dto.PageResponse;
 
 import com.library_management.fine.dto.FineResponse;
@@ -9,7 +10,6 @@ import com.library_management.fine.service.FineService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,16 +40,9 @@ public class FineController {
             @RequestParam(defaultValue = "20")
             int size) {
 
-        if (page < 0 || size < 1 || size > 100) {
-
-            throw new IllegalArgumentException(
-                    "Invalid pagination parameters"
-            );
-        }
-
         // Use a stable secondary sort field
         // to keep pagination deterministic.
-        var pageable = PageRequest.of(
+        var pageable = PageRequests.checked(
                 page,
                 size,
                 Sort.by(

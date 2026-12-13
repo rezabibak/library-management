@@ -1,6 +1,7 @@
 
 package com.library_management.catalog.controller;
 
+import com.library_management.common.web.PageRequests;
 import com.library_management.catalog.dto.BookResponse;
 import com.library_management.catalog.dto.BookSearchRequest;
 import com.library_management.catalog.dto.PageResponse;
@@ -10,7 +11,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -88,7 +88,7 @@ public class BookController {
             );
         }
 
-        return PageRequest.of(
+        return PageRequests.checked(
                 pageable.getPageNumber(),
                 Math.min(pageable.getPageSize(), 100),
                 sort

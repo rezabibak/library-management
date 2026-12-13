@@ -24,6 +24,8 @@ import com.library_management.integration.AbstractIntegrationTest;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -71,16 +73,15 @@ class LoanConcurrencyIntegrationTest
         bookRepository.deleteAllInBatch();
     }
 
-    @Test
-    void shouldAllowOnlyOneBorrowForLastCopy()
+    @ParameterizedTest
+    @ValueSource(ints = {2, 10, 20, 50, 2, 10, 20, 50})
+    void shouldAllowOnlyOneBorrowForLastCopy(int requestCount)
             throws Exception {
 
         Long bookId = createBook(
                 "9780132350884",
                 1
         );
-
-        int requestCount = 10;
 
         for (int i = 0; i < requestCount; i++) {
             createUser("borrower" + i);
@@ -121,7 +122,7 @@ class LoanConcurrencyIntegrationTest
         );
 
         assertEquals(
-                9L,
+                requestCount - 1L,
                 statuses.stream()
                         .filter(s -> s == 409)
                         .count()

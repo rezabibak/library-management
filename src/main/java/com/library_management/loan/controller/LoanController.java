@@ -1,6 +1,7 @@
 
 package com.library_management.loan.controller;
 
+import com.library_management.common.web.PageRequests;
 import com.library_management.catalog.dto.PageResponse;
 
 import com.library_management.common.idempotency.IdempotencyOperation;
@@ -20,7 +21,6 @@ import jakarta.validation.Valid;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
 import org.springframework.http.MediaType;
@@ -148,14 +148,7 @@ public class LoanController {
             @RequestParam(defaultValue = "20")
             int size) {
 
-        if (page < 0 || size < 1 || size > 100) {
-
-            throw new IllegalArgumentException(
-                    "Invalid pagination parameters"
-            );
-        }
-
-        var pageable = PageRequest.of(
+        var pageable = PageRequests.checked(
                 page,
                 size,
                 Sort.by(

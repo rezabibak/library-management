@@ -14,14 +14,18 @@ import com.library_management.user.repository.UserRepository;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
 
+import java.time.Instant;
 import java.util.Objects;
 import java.util.List;
 
@@ -56,6 +60,31 @@ class AuthenticationIntegrationTest
 
     @Autowired
     private JwtDecoder jwtDecoder;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing-expiration", "expired", "wrong-issuer", "missing-subject", "missing-id"})
+    void shouldRejectSignedTokensWithInvalidClaims(String invalidClaim) {
+        var existing = jwtDecoder.decode(login("admin").accessToken());
+        var claims = JwtClaimsSet.builder()
+                .claims(values -> values.putAll(existing.getClaims()));
+        switch (invalidClaim) {
+            case "missing-expiration" -> claims.claims(values -> values.remove("exp"));
+            case "expired" -> claims.issuedAt(Instant.now().minusSeconds(180))
+                    .expiresAt(Instant.now().minusSeconds(120));
+            case "wrong-issuer" -> claims.issuer("another-issuer");
+            case "missing-subject" -> claims.claims(values -> values.remove("sub"));
+            case "missing-id" -> claims.claims(values -> values.remove("jti"));
+            default -> throw new AssertionError(invalidClaim);
+        }
+        Jwt invalid = jwtEncoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build()));
+        var response = getUsers(invalid.getTokenValue());
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+        assertProblemJson(response);
+    }
 
     @Autowired
     private LoanRepository loanRepository;
