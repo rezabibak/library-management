@@ -86,7 +86,7 @@ public class UserService {
     @Transactional
     public UserResponse updateRole(Long id, Role role) {
 
-        User user = findUser(id);
+        User user = findUserForUpdate(id);
 
         Role previousRole = user.getRole();
 
@@ -115,7 +115,7 @@ public class UserService {
     @Transactional
     public UserResponse updateStatus(Long id, boolean enabled) {
 
-        User user = findUser(id);
+        User user = findUserForUpdate(id);
 
         boolean previousStatus = user.isEnabled();
 
@@ -144,6 +144,19 @@ public class UserService {
     private User findUser(Long id) {
 
         return userRepository.findById(id)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "User not found with id: " + id
+                        )
+                );
+    }
+
+    private User findUserForUpdate(Long id) {
+
+        // Serialize administrative account changes
+        // with borrowing and fine-related operations.
+        return userRepository
+                .findByIdForUpdate(id)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
                                 "User not found with id: " + id

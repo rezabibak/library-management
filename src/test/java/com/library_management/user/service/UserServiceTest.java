@@ -119,7 +119,7 @@ class UserServiceTest {
                 Role.USER
         );
 
-        when(userRepository.findById(1L))
+        when(userRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(user));
 
         UserResponse response =
