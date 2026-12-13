@@ -2,6 +2,7 @@
 package com.library_management.job;
 
 import com.library_management.common.logging.JobCorrelationContext;
+import com.library_management.common.metrics.MaintenanceMetrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -16,6 +17,8 @@ import org.springframework.boot.autoconfigure.condition
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -27,6 +30,7 @@ import org.springframework.stereotype.Component;
 public class ReservationExpirationJob {
 
     private final MaintenanceJobService maintenanceJobService;
+    private final MaintenanceMetrics maintenanceMetrics;
 
     /**
      * Releases expired reservations and redistributes
@@ -53,43 +57,30 @@ public class ReservationExpirationJob {
     }
 
 
+
     private void executeInternal() {
 
         long startedAt = System.nanoTime();
 
         log.debug("Reservation expiration job started");
 
+        JobExecutionResult result;
+
         try {
 
-            JobExecutionResult result =
-                    maintenanceJobService
-                            .processExpiredReservations();
-
-            long durationMs =
-                    (System.nanoTime() - startedAt)
-                            / 1_000_000;
-
-            if (result.processed() > 0) {
-
-                log.info(
-                        "Reservation expiration job completed: "
-                                + "processed={}, updated={}, "
-                                + "skipped={}, failed={}, durationMs={}",
-                        result.processed(),
-                        result.updated(),
-                        result.skipped(),
-                        result.failed(),
-                        durationMs
-                );
-
-            } else {
-
-                log.debug(
-                        "No expired reservations found"
-                );
-            }
+            result = maintenanceJobService
+                    .processExpiredReservations();
 
         } catch (RuntimeException exception) {
+
+            Duration duration = Duration.ofNanos(
+                    System.nanoTime() - startedAt
+            );
+
+            maintenanceMetrics.recordFailure(
+                    "reservation-expiration-job",
+                    duration
+            );
 
             log.error(
                     "Reservation expiration job execution failed",
@@ -98,6 +89,37 @@ public class ReservationExpirationJob {
 
             throw exception;
         }
+
+        Duration duration = Duration.ofNanos(
+                System.nanoTime() - startedAt
+        );
+
+        // Track executions even when there are no expired
+        // reservations so job activity remains observable.
+        maintenanceMetrics.recordCompletion(
+                "reservation-expiration-job",
+                result,
+                duration
+        );
+
+        if (result.processed() > 0) {
+
+            log.info(
+                    "Reservation expiration job completed: "
+                            + "processed={}, updated={}, "
+                            + "skipped={}, failed={}, durationMs={}",
+                    result.processed(),
+                    result.updated(),
+                    result.skipped(),
+                    result.failed(),
+                    duration.toMillis()
+            );
+
+        } else {
+
+            log.debug("No expired reservations found");
+        }
     }
+
 
 }

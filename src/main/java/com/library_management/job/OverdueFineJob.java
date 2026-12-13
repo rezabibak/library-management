@@ -2,6 +2,7 @@
 package com.library_management.job;
 
 import com.library_management.common.logging.JobCorrelationContext;
+import com.library_management.common.metrics.MaintenanceMetrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -16,6 +17,8 @@ import org.springframework.boot.autoconfigure.condition
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -27,6 +30,7 @@ import org.springframework.stereotype.Component;
 public class OverdueFineJob {
 
     private final MaintenanceJobService maintenanceJobService;
+    private final MaintenanceMetrics maintenanceMetrics;
 
     /**
      * Recalculates outstanding fines once per day.
@@ -54,34 +58,30 @@ public class OverdueFineJob {
     }
 
 
+
     private void executeInternal() {
 
         long startedAt = System.nanoTime();
 
         log.info("Overdue fine job started");
 
+        JobExecutionResult result;
+
         try {
 
-            JobExecutionResult result =
-                    maintenanceJobService
-                            .processOverdueFines();
-
-            long durationMs =
-                    (System.nanoTime() - startedAt)
-                            / 1_000_000;
-
-            log.info(
-                    "Overdue fine job completed: "
-                            + "processed={}, updated={}, "
-                            + "skipped={}, failed={}, durationMs={}",
-                    result.processed(),
-                    result.updated(),
-                    result.skipped(),
-                    result.failed(),
-                    durationMs
-            );
+            result = maintenanceJobService
+                    .processOverdueFines();
 
         } catch (RuntimeException exception) {
+
+            Duration duration = Duration.ofNanos(
+                    System.nanoTime() - startedAt
+            );
+
+            maintenanceMetrics.recordFailure(
+                    "overdue-fine-job",
+                    duration
+            );
 
             log.error(
                     "Overdue fine job execution failed",
@@ -90,6 +90,30 @@ public class OverdueFineJob {
 
             throw exception;
         }
+
+        Duration duration = Duration.ofNanos(
+                System.nanoTime() - startedAt
+        );
+
+        // Publish metrics after the business operations
+        // have completed their individual transactions.
+        maintenanceMetrics.recordCompletion(
+                "overdue-fine-job",
+                result,
+                duration
+        );
+
+        log.info(
+                "Overdue fine job completed: "
+                        + "processed={}, updated={}, "
+                        + "skipped={}, failed={}, durationMs={}",
+                result.processed(),
+                result.updated(),
+                result.skipped(),
+                result.failed(),
+                duration.toMillis()
+        );
     }
+
 
 }
